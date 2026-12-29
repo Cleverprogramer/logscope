@@ -9,8 +9,8 @@ export function compareBaseline(entries: LogEntry[], windowMs: number) {
     e.timestamp ? Math.max(max ?? -Infinity, e.timestamp.getTime()) : max, null);
   if (latest === null) return null;
   const boundary = latest - windowMs;
-  const baseline = entries.filter(e => e.timestamp && e.timestamp.getTime() >= boundary - windowMs && e.timestamp.getTime() < boundary);
-  const current = entries.filter(e => e.timestamp && e.timestamp.getTime() >= boundary);
+  const baseline = entries.filter(e => e.timestamp && e.timestamp.getTime() > boundary - windowMs && e.timestamp.getTime() <= boundary);
+  const current = entries.filter(e => e.timestamp && e.timestamp.getTime() > boundary);
   const summarizeWindow = (items: LogEntry[]) => ({
     lines: items.length,
     errors: items.filter(e => e.level === "ERROR").length,
