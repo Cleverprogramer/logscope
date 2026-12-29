@@ -2,6 +2,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { readLogFiles } from "../reader.js";
 import { buildTraces, aggregateTraces, type TraceGroup } from "../analysis/trace.js";
+import { renderWaterfall } from "../analysis/waterfall.js";
 import { formatDuration } from "../analysis/gaps.js";
 
 export interface TraceOptions {
@@ -15,6 +16,7 @@ export interface TraceOptions {
   events?: string;
   /** Rank requests by span instead of printing timelines. */
   aggregate?: boolean;
+  waterfall?: boolean;
   json?: boolean;
   exclude?: string[];
 }
@@ -131,6 +133,14 @@ export async function traceCommand(files: string[], options: TraceOptions): Prom
   if (all.length > shown.length) {
     console.log(chalk.dim(`showing ${shown.length} of ${all.length} traces — raise --limit for more`));
   }
+  if (options.waterfall) {
+    for (const group of shown) {
+      console.log(`
+${group.id} · ${group.durationMs ?? "n/a"} ms`);
+      for (const line of renderWaterfall(group)) console.log(line);
+    }
+    return;
+  }
   if (options.aggregate) {
     console.log(chalk.bold.underline(`logscope trace — slowest requests in ${files.join(", ")}`));
     console.log();
@@ -152,6 +162,7 @@ export function registerTraceCommand(program: Command): void {
     .option("--min-events <n>", "drop traces with fewer events", "2")
     .option("--limit <n>", "max traces to print", "20")
     .option("--events <n>", "max entry lines shown per trace", "10")
+    .option("--waterfall", "plot request event offsets on a time axis")
     .option("--aggregate", "rank requests by span instead of printing timelines")
     .option("--json", "output machine-readable JSON")
     .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collect, [])
