@@ -22,6 +22,7 @@ export interface DashboardProps {
   icons?: boolean;
   panels?: DashboardPanel[];
   banner?: boolean;
+  replayControls?: { onToggle: () => void; onSpeed: (factor: number) => void };
 }
 
 function StatBox({ label, value, color }: { label: string; value: number; color: string }) {
@@ -69,7 +70,7 @@ function MouseControls({ onMouse }: { onMouse: (event: MouseEvent) => void }): n
  * message groups. ↑/↓ select a group, enter expands its line numbers,
  * q/ctrl+c quits.
  */
-export function Dashboard({ file, entries, activeFilters, theme, icons, panels = ["stats", "rate", "groups", "entries"], banner = false }: DashboardProps): React.ReactElement {
+export function Dashboard({ file, entries, activeFilters, theme, icons, panels = ["stats", "rate", "groups", "entries"], banner = false, replayControls }: DashboardProps): React.ReactElement {
   const [selected, setSelected] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [browser, setBrowser] = useState(false);
@@ -137,6 +138,11 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
       if (key.backspace || key.delete) { setQuery((q) => q.slice(0, -1)); return; }
       if (input && input.length === 1 && !key.ctrl && !key.meta) setQuery((q) => q + input);
       return;
+    }
+    if (replayControls) {
+      if (input === " ") { replayControls.onToggle(); return; }
+      if (input === "+" || input === "=") { replayControls.onSpeed(2); return; }
+      if (input === "-") { replayControls.onSpeed(0.5); return; }
     }
     if (input === "q" || key.escape) process.exit(0);
     if (input === "f") { setFieldCursor(0); setFieldMenu(true); return; }

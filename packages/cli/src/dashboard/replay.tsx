@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Box, Text, useInput } from "ink";
+import { Box, Text } from "ink";
 import { Dashboard, type DashboardProps } from "./Dashboard.js";
 import type { LogEntry } from "../types.js";
 
@@ -32,24 +32,11 @@ export function ReplayDashboard(props: DashboardProps & { speed: number }) {
     const timer = setInterval(() => setElapsed(t => Math.min(duration, t + 100 * speed)), 100);
     return () => clearInterval(timer);
   }, [playing, speed, duration, elapsed >= duration]);
-  if (process.stdin.isTTY) {
-    // The parent dashboard retains its normal controls.
-  }
   return <Box flexDirection="column">
-    <ReplayControls onToggle={() => {
+    <Text color="cyan">replay {elapsed >= duration ? "finished" : playing ? "playing" : "paused"} · {speed}× · space pause/restart · -/+ speed</Text>
+    <Dashboard {...props} entries={ordered.slice(0, replayCount(ordered, elapsed))} replayControls={{ onToggle: () => {
       if (elapsed >= duration) { setElapsed(0); setPlaying(true); }
       else setPlaying(v => !v);
-    }} onSpeed={factor => setSpeed(s => Math.min(64, Math.max(0.25, s * factor)))} />
-    <Text color="cyan">replay {elapsed >= duration ? "finished" : playing ? "playing" : "paused"} · {speed}× · space pause/restart · -/+ speed</Text>
-    <Dashboard {...props} entries={ordered.slice(0, replayCount(ordered, elapsed))} />
+    }, onSpeed: factor => setSpeed(s => Math.min(64, Math.max(0.25, s * factor))) }} />
   </Box>;
-}
-
-function ReplayControls({ onToggle, onSpeed }: { onToggle: () => void; onSpeed: (factor: number) => void }) {
-  useInput(input => {
-    if (input === " ") onToggle();
-    if (input === "+" || input === "=") onSpeed(2);
-    if (input === "-") onSpeed(0.5);
-  }, { isActive: Boolean(process.stdin.isTTY) });
-  return null;
 }

@@ -8,5 +8,6 @@ test("waterfall places first and last events at opposite ends", () => {
   }));
   const lines = renderWaterfall(buildTraces(entries)[0]!, 4);
   expect(lines[0]).toContain("●   ");
-  expect(lines[1]).toContain("   ●");
+  expect(lines[1]).toContain("───●");
+  expect(lines[1]).toContain("+100ms");
 });

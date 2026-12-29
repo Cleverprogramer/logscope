@@ -5,7 +5,7 @@ import { makeFilter, type LevelFilterOptions } from "../filter.js";
 import { formatGroups } from "../format.js";
 import { groupEntries, type LogGroup } from "../grouping/index.js";
 import { readLogFiles } from "../reader.js";
-import type { LogLevel } from "../types.js";
+import type { LogEntry, LogLevel } from "../types.js";
 
 export interface StatsOptions extends LevelFilterOptions {
   /** Emit machine-readable JSON instead of the human report. */
@@ -46,6 +46,11 @@ export async function computeStats(files: string[], options: StatsOptions): Prom
 
   const entries = result.entries.filter((entry) => matches(entry));
 
+  return summarizeStats(entries, options);
+}
+
+/** Summarize an already filtered collection without reading the input again. */
+export function summarizeStats(entries: LogEntry[], options: StatsOptions = {}): StatsReport {
   const levels: Record<LogLevel, number> = {
     ERROR: 0,
     WARN: 0,

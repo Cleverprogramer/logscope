@@ -13,7 +13,11 @@ export function renderReportBundle(title: string, report: StatsReport, entries: 
   const buckets = bucketCounts(times, first, last, 40);
   const max = Math.max(1, ...buckets);
   const bars = buckets.map((n, i) => `<rect x="${i * 10}" y="${80 - n / max * 80}" width="8" height="${n / max * 80}" fill="#2471a3"><title>${n} entries</title></rect>`).join("");
-  const rows = entries.slice(-100).map(e => `<tr><td>${escape(e.timestamp?.toISOString() ?? "?")}</td><td>${e.level}</td><td>${escape(e.source ?? "")}</td><td>${escape(e.message)}</td></tr>`).join("");
+  // Untimed entries precede timed entries; equal timestamps retain input order.
+  const recent = [...entries].sort((a, b) =>
+    (a.timestamp?.getTime() ?? -Infinity) - (b.timestamp?.getTime() ?? -Infinity) || 0
+  ).slice(-100);
+  const rows = recent.map(e => `<tr><td>${escape(e.timestamp?.toISOString() ?? "?")}</td><td>${e.level}</td><td>${escape(e.source ?? "")}</td><td>${escape(e.message)}</td></tr>`).join("");
   const section = `<h2>Activity chart</h2><svg viewBox="0 0 400 80" width="100%" role="img" aria-label="Log volume over time">${bars}</svg><h2>Recent entries (up to 100)</h2><table><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th></tr>${rows}</table>`;
   return renderHtmlReport(title, report).replace("</body>", section + "</body>");
 }

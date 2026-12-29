@@ -1,4 +1,4 @@
-import { open } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 
 /**
  * Incremental tailing support: turn arbitrary appended chunks of bytes/text
@@ -51,6 +51,8 @@ export interface FollowOptions {
   pollMs?: number;
   /** Line number to assign to the first yielded line. */
   startLine?: number;
+  /** Byte offset of an already-read snapshot. Defaults to the current file size. */
+  startOffset?: number;
   /** AbortSignal to stop following (e.g. on UI exit). */
   signal?: AbortSignal;
 }
@@ -66,33 +68,78 @@ export async function* followLines(
   options: FollowOptions = {},
 ): AsyncGenerator<{ line: number; text: string }> {
   const pollMs = options.pollMs ?? 250;
-  const assembler = new LineAssembler();
+  if (options.startOffset !== undefined &&
+      (!Number.isSafeInteger(options.startOffset) || options.startOffset < 0)) {
+    throw new Error("startOffset must be a non-negative safe integer");
+  }
+  let assembler = new LineAssembler();
   let offset: number;
   let nextLine = options.startLine ?? 0;
-  const handle = await open(path, "r");
+  let handle = await open(path, "r");
   try {
-    offset = (await handle.stat()).size;
+    let identity = await handle.stat();
+    offset = options.startOffset ?? identity.size;
 
     while (!options.signal?.aborted) {
       await new Promise((resolve) => setTimeout(resolve, pollMs));
       if (options.signal?.aborted) return;
 
-      const size = await handle.stat().then((s) => s.size);
+      // Check the path as well as the open handle. A renamed file can remain
+      // readable through its old handle while a new file occupies the path.
+      let pathStat;
+      try {
+        pathStat = await stat(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw error;
+      }
+      if (pathStat.dev !== identity.dev || pathStat.ino !== identity.ino) {
+        let replacement;
+        try {
+          replacement = await open(path, "r");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+          throw error;
+        }
+        let replacementStat;
+        try {
+          replacementStat = await replacement.stat();
+        } catch (error) {
+          await replacement.close();
+          throw error;
+        }
+        if (replacementStat.dev === identity.dev && replacementStat.ino === identity.ino) {
+          await replacement.close();
+          continue;
+        }
+        await handle.close();
+        handle = replacement;
+        identity = replacementStat;
+        offset = 0;
+        nextLine = 0;
+        assembler = new LineAssembler();
+        yield { line: -1, text: "__TRUNCATED__" };
+        continue;
+      }
+      const size = (await handle.stat()).size;
       if (size < offset) {
         // Truncated or rotated: start over from the beginning.
         offset = 0;
         nextLine = 0;
+        assembler = new LineAssembler();
         yield { line: -1, text: "__TRUNCATED__" };
         continue;
       }
       if (size === offset) continue;
 
-      const buffer = new Uint8Array(size - offset);
-      const read = await handle.read(buffer, 0, buffer.length, offset).then((r) => r.bytesRead);
-      offset += read;
-
-      for (const text of assembler.push(buffer.subarray(0, read))) {
-        yield { line: nextLine++, text };
+      while (offset < size && !options.signal?.aborted) {
+        const buffer = new Uint8Array(Math.min(size - offset, 64 * 1024));
+        const read = await handle.read(buffer, 0, buffer.length, offset).then((r) => r.bytesRead);
+        if (read === 0) break;
+        offset += read;
+        for (const text of assembler.push(buffer.subarray(0, read))) {
+          yield { line: nextLine++, text };
+        }
       }
     }
   } finally {

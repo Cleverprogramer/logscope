@@ -50,7 +50,7 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
   if (options.compact && options.verbose) throw new Error("Options --compact and --verbose cannot be used together.");
   setAsciiMode(options.ascii);
   // Fail fast with the friendly reader error if the file doesn't exist yet.
-  const initial = await readInitial(file);
+  const { result: initial, offset, lineCount } = await readInitial(file);
   const backLines = clampInt(options.n, DEFAULT_BACKREAD_LINES, 0, 10_000);
   const pollMs = clampInt(options.pollMs, 250, 50, 5_000);
   const alertThreshold = options.alertRate
@@ -62,7 +62,7 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
 
   console.log(chalk.dim(`── tailing ${file} (ctrl+c to stop) ──`));
 
-  for (const entry of initial.entries.slice(-backLines)) {
+  for (const entry of backLines ? initial.entries.slice(-backLines) : []) {
     console.log(jsonl ? formatEntryJson(entry) : formatEntry(entry, tz, { icons: options.icons, timeFormat: options.timeFormat, mode: options.compact ? "compact" : options.verbose ? "verbose" : undefined }));
   }
 
@@ -83,9 +83,11 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
 
   for await (const { line, text } of followLines(file, {
     pollMs,
-    startLine: initial.entries.length,
+    startLine: lineCount,
+    startOffset: offset,
   })) {
     if (text === "__TRUNCATED__") {
+      lastEntry = null;
       console.log(chalk.yellow(`${symbol("⟳", "~")} file truncated/rotated, re-reading from start`));
       continue;
     }
@@ -135,7 +137,14 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
 
 async function readInitial(path: string) {
   try {
-    return parseLog(await Bun.file(path).text());
+    const bytes = Buffer.from(await Bun.file(path).arrayBuffer());
+    const offset = bytes.lastIndexOf(10) + 1;
+    const complete = bytes.subarray(0, offset);
+    return {
+      result: parseLog(complete.toString("utf8")),
+      offset,
+      lineCount: complete.reduce((count, byte) => count + (byte === 10 ? 1 : 0), 0),
+    };
   } catch {
     throw new Error(`file not found: ${path}`);
   }

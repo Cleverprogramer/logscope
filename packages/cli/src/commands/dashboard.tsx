@@ -24,6 +24,7 @@ export interface DashboardOptions {
   banner?: boolean;
   replay?: boolean;
   speed?: string;
+  panels?: string;
 }
 
 const LEVEL_ALIASES = ["error", "warn", "warning", "info", "debug", "unknown"];
@@ -36,7 +37,7 @@ const LEVEL_ALIASES = ["error", "warn", "warning", "info", "debug", "unknown"];
 export async function dashboardCommand(input: string | string[], options: DashboardOptions): Promise<void> {
   const paths = [...new Set((await Promise.all((Array.isArray(input) ? input : [input]).map(expandPaths))).flat())];
   const contents = await Promise.all(paths.map(async path => {
-    try { return await Bun.file(path).text(); }
+    try { return Buffer.from(await Bun.file(path).arrayBuffer()); }
     catch { throw new Error(`file not found: ${path}`); }
   }));
   const file = paths.join(", ");
@@ -44,7 +45,7 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
   const config = getConfig();
   setAsciiMode(options.ascii);
   const theme: DashboardTheme = getTheme(options.theme ?? config.theme, config.colors);
-  const panels = resolvePanels(config.dashboard?.panels);
+  const panels = resolvePanels(options.panels !== undefined ? options.panels.split(",").map(p => p.trim()).filter(Boolean) : config.dashboard?.panels);
   activeFilters.push(`theme=${theme.name}`);
   const levelsWanted = options.level
     ? new Set(
@@ -73,7 +74,9 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
     return true;
   };
 
-  let entries = contents.flatMap((content, i) => parseLog(content).entries
+  // Retain a partial final line for the follower to complete after the snapshot.
+  const offsets = contents.map(bytes => options.replay ? bytes.length : bytes.lastIndexOf(10) + 1);
+  let entries = contents.flatMap((bytes, i) => parseLog(bytes.subarray(0, offsets[i]).toString("utf8")).entries
     .map(entry => ({ ...entry, source: paths[i]! })).filter(matches));
   if (paths.length > 1) entries.sort((a, b) => (a.timestamp?.getTime() ?? Infinity) - (b.timestamp?.getTime() ?? Infinity) || 0);
 
@@ -92,11 +95,11 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
 
   const controller = new AbortController();
   const follow = Promise.all(paths.map(async (path, i) => {
-    const content = contents[i]!;
-    const startLine = content.length === 0 ? 0 : content.split(/\r?\n/).length - (content.endsWith("\n") ? 1 : 0);
+    const offset = offsets[i]!;
+    const startLine = contents[i]!.subarray(0, offset).reduce((count, byte) => count + (byte === 10 ? 1 : 0), 0);
     try {
       for await (const { line, text } of followLines(path, {
-        pollMs: 250, startLine, signal: controller.signal,
+        pollMs: 250, startLine, startOffset: offset, signal: controller.signal,
       })) {
         if (text === "__TRUNCATED__") continue;
         const entry = { ...parseArrivedLine(text, line), source: path };
@@ -135,6 +138,7 @@ export function registerDashboardCommand(program: Command): void {
     .option("--since <when>", 'only include entries after this time ("30s", "2h", ISO date)')
     .option("--grep <pattern>", "filter by text/regex match")
     .option("--theme <name>", "color theme: default, dracula, solarized, monokai, nord")
+    .option("--panels <names>", "comma-separated dashboard panels: stats,rate,groups,entries")
     .option("--ascii", "use ASCII-only symbols")
     .option("--icons", "prefix levels with semantic icons")
     .option("--replay", "replay historical entries in the dashboard")

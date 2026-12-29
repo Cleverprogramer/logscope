@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { renderReportBundle } from "./report-bundle.js";
 import { readLogFiles } from "../reader.js";
 import { makeFilter } from "../filter.js";
-import { computeStats } from "./stats.js";
+import { computeStats, summarizeStats } from "./stats.js";
 import { renderHtmlReport, renderMarkdownReport, type ReportOptions } from "./report.js";
 
 export interface ReportCommandOptions extends ReportOptions {
@@ -23,15 +23,20 @@ export async function reportCommand(
   files: string[],
   options: ReportCommandOptions,
 ): Promise<void> {
-  const report = await computeStats(files, options);
   const markdown = Boolean(options.md) || (options.o?.endsWith(".md") ?? false);
+  if (options.bundle && markdown) {
+    throw new Error("--bundle requires HTML output; omit --md and use an .html output path");
+  }
   const title = files.join(", ");
-
-  const content = options.bundle
-    ? renderReportBundle(title, report, (await readLogFiles(files, { exclude: options.exclude })).entries.filter(makeFilter(options)))
-    : markdown
-    ? renderMarkdownReport(title, report)
-    : renderHtmlReport(title, report);
+  let content: string;
+  if (options.bundle) {
+    const result = await readLogFiles(files, { exclude: options.exclude });
+    const entries = result.entries.filter(makeFilter(options));
+    content = renderReportBundle(title, summarizeStats(entries, options), entries);
+  } else {
+    const report = await computeStats(files, options);
+    content = markdown ? renderMarkdownReport(title, report) : renderHtmlReport(title, report);
+  }
 
   if (!options.o) {
     process.stdout.write(content);
