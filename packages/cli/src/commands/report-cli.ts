@@ -2,6 +2,9 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { renderReportBundle } from "./report-bundle.js";
+import { readLogFiles } from "../reader.js";
+import { makeFilter } from "../filter.js";
 import { computeStats } from "./stats.js";
 import { renderHtmlReport, renderMarkdownReport, type ReportOptions } from "./report.js";
 
@@ -9,6 +12,7 @@ export interface ReportCommandOptions extends ReportOptions {
   /** Output path (.html default, .md for markdown). */
   o?: string;
   md?: boolean;
+  bundle?: boolean;
   exclude?: string[];
 }
 
@@ -23,7 +27,9 @@ export async function reportCommand(
   const markdown = Boolean(options.md) || (options.o?.endsWith(".md") ?? false);
   const title = files.join(", ");
 
-  const content = markdown
+  const content = options.bundle
+    ? renderReportBundle(title, report, (await readLogFiles(files, { exclude: options.exclude })).entries.filter(makeFilter(options)))
+    : markdown
     ? renderMarkdownReport(title, report)
     : renderHtmlReport(title, report);
 
@@ -42,6 +48,7 @@ export function registerReportCommand(program: Command): void {
     .description("Generate a self-contained HTML or Markdown report")
     .argument("<files...>", 'log file paths or glob patterns; "-" for stdin')
     .option("-o <path>", "output file (default: stdout)")
+    .option("--bundle", "include an activity chart and recent entries in HTML")
     .option("--md", "render Markdown instead of HTML")
     .option("--level <levels>", 'filter by level(s), e.g. "error,warn"')
     .option("--since <when>", 'only include entries after this time ("30s", "2h", ISO date)')
