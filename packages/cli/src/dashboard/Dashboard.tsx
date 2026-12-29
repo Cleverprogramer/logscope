@@ -258,7 +258,7 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
           {visibleEntries.slice(Math.max(0, entryCursor - 4), entryCursor + 6).map((entry, i) => {
             const actual = Math.max(0, entryCursor - 4) + i;
             return <Text key={`${entry.line}:${actual}`} color={actual === entryCursor ? "cyan" : undefined}>
-              {actual === entryCursor ? "❯ " : "  "}{String(entry.line + 1).padStart(5)} {entry.level.padEnd(7)} {entry.message}
+              {actual === entryCursor ? "❯ " : "  "}{String(entry.line + 1).padStart(5)} {entry.level.padEnd(7)} {file.includes(", ") && entry.source ? `[${entry.source}] ` : ""}{entry.message}
             </Text>;
           })}
           {visibleEntries.length === 0 && <Text dimColor>no matching entries</Text>}
