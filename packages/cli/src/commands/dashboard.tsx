@@ -2,6 +2,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import React from "react";
 import { render } from "ink";
+import { ReplayDashboard } from "../dashboard/replay.js";
 import { Dashboard } from "../dashboard/Dashboard.js";
 import { parseLog } from "../parser/index.js";
 import { followLines } from "../tailer.js";
@@ -20,6 +21,8 @@ export interface DashboardOptions {
   ascii?: boolean;
   icons?: boolean;
   banner?: boolean;
+  replay?: boolean;
+  speed?: string;
 }
 
 const LEVEL_ALIASES = ["error", "warn", "warning", "info", "debug", "unknown"];
@@ -71,6 +74,14 @@ export async function dashboardCommand(file: string, options: DashboardOptions):
   };
 
   let entries = parseLog(content).entries.filter(matches);
+
+  if (options.replay) {
+    const speed = Number(options.speed ?? "1");
+    if (!Number.isFinite(speed) || speed <= 0 || speed > 64) throw new Error("--speed must be between 0 and 64");
+    const instance = render(<ReplayDashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} speed={speed} />, { exitOnCtrlC: true });
+    await instance.waitUntilExit();
+    return;
+  }
 
   const instance = render(
     <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} />,
@@ -126,6 +137,8 @@ export function registerDashboardCommand(program: Command): void {
     .option("--theme <name>", "color theme: default, dracula, solarized, monokai, nord")
     .option("--ascii", "use ASCII-only symbols")
     .option("--icons", "prefix levels with semantic icons")
+    .option("--replay", "replay historical entries in the dashboard")
+    .option("--speed <n>", "replay speed multiplier", "1")
     .option("--banner", "show a static startup branding banner")
     .action(async (file: string, options: DashboardOptions) => {
       try {
