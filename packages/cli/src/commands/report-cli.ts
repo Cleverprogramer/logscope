@@ -2,13 +2,17 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { computeStats } from "./stats.js";
+import { renderReportBundle } from "./report-bundle.js";
+import { readLogFiles } from "../reader.js";
+import { makeFilter } from "../filter.js";
+import { computeStats, summarizeStats } from "./stats.js";
 import { renderHtmlReport, renderMarkdownReport, type ReportOptions } from "./report.js";
 
 export interface ReportCommandOptions extends ReportOptions {
   /** Output path (.html default, .md for markdown). */
   o?: string;
   md?: boolean;
+  bundle?: boolean;
   exclude?: string[];
 }
 
@@ -19,13 +23,20 @@ export async function reportCommand(
   files: string[],
   options: ReportCommandOptions,
 ): Promise<void> {
-  const report = await computeStats(files, options);
   const markdown = Boolean(options.md) || (options.o?.endsWith(".md") ?? false);
+  if (options.bundle && markdown) {
+    throw new Error("--bundle requires HTML output; omit --md and use an .html output path");
+  }
   const title = files.join(", ");
-
-  const content = markdown
-    ? renderMarkdownReport(title, report)
-    : renderHtmlReport(title, report);
+  let content: string;
+  if (options.bundle) {
+    const result = await readLogFiles(files, { exclude: options.exclude });
+    const entries = result.entries.filter(makeFilter(options));
+    content = renderReportBundle(title, summarizeStats(entries, options), entries);
+  } else {
+    const report = await computeStats(files, options);
+    content = markdown ? renderMarkdownReport(title, report) : renderHtmlReport(title, report);
+  }
 
   if (!options.o) {
     process.stdout.write(content);
@@ -42,6 +53,7 @@ export function registerReportCommand(program: Command): void {
     .description("Generate a self-contained HTML or Markdown report")
     .argument("<files...>", 'log file paths or glob patterns; "-" for stdin')
     .option("-o <path>", "output file (default: stdout)")
+    .option("--bundle", "include an activity chart and recent entries in HTML")
     .option("--md", "render Markdown instead of HTML")
     .option("--level <levels>", 'filter by level(s), e.g. "error,warn"')
     .option("--since <when>", 'only include entries after this time ("30s", "2h", ISO date)')

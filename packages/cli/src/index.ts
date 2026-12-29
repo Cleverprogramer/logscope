@@ -21,6 +21,10 @@ import { registerBriefCommand } from "./commands/brief.js";
 import { registerTraceCommand } from "./commands/trace.js";
 import { registerMetricsCommand } from "./commands/metrics.js";
 
+import { registerBaselineCommand } from "./commands/baseline.js";
+
+import { registerWorkspaceCommand } from "./commands/workspace.js";
+
 const program = new Command();
 
 program
@@ -46,6 +50,8 @@ registerHeatmapCommand(program);
 registerBriefCommand(program);
 registerTraceCommand(program);
 registerMetricsCommand(program);
+registerBaselineCommand(program);
+registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
 program.parse(process.argv);

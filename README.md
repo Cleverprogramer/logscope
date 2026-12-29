@@ -264,6 +264,35 @@ logscope dashboard app.log --icons       # severity symbols beside levels
 `--banner` prints a compact startup banner. Dashboard panels can be hidden or
 reordered through `.logscoperc` (see configuration below).
 
+## Investigation workflows
+
+```bash
+# Replay historical entries at 4× speed
+logscope dashboard app.log --replay --speed 4
+
+# Follow several files, with source labels in the entry browser
+logscope dashboard 'logs/*.log' worker.log
+
+# Compare the latest hour with the preceding hour
+logscope baseline app.log --window 1h --json
+
+# Plot request events on an elapsed-time axis
+logscope trace app.log --waterfall
+
+# Save and reopen a dashboard configuration
+logscope workspace save morning.json 'logs/*.log' --level error,warn --panels stats,groups,entries
+logscope workspace open morning.json
+
+# Export a self-contained HTML chart and recent entries
+logscope report app.log --bundle -o incident.html
+```
+
+In the dashboard, press `f` to browse metadata fields, select a value with
+Enter, and press `c` in the field menu to clear the filter. Replay supports
+Space to pause or restart and `+` / `-` to change speed. Untimed entries
+appear at the end of replay. Baseline windows are anchored to the latest
+timestamp in the input.
+
 ## Reports and integrations
 
 ### `report` — shareable output

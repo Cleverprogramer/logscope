@@ -10,6 +10,7 @@ import { parseSgrMouse, type MouseEvent } from "./mouse.js";
 import type { DashboardTheme } from "./themes.js";
 import { levelIcon, symbol } from "../symbols.js";
 import { bannerLines } from "./banner.js";
+import { fieldValues, matchesField, type FieldValue } from "./fields.js";
 import type { DashboardPanel } from "./layout.js";
 
 export interface DashboardProps {
@@ -21,6 +22,7 @@ export interface DashboardProps {
   icons?: boolean;
   panels?: DashboardPanel[];
   banner?: boolean;
+  replayControls?: { onToggle: () => void; onSpeed: (factor: number) => void };
 }
 
 function StatBox({ label, value, color }: { label: string; value: number; color: string }) {
@@ -68,7 +70,7 @@ function MouseControls({ onMouse }: { onMouse: (event: MouseEvent) => void }): n
  * message groups. ↑/↓ select a group, enter expands its line numbers,
  * q/ctrl+c quits.
  */
-export function Dashboard({ file, entries, activeFilters, theme, icons, panels = ["stats", "rate", "groups", "entries"], banner = false }: DashboardProps): React.ReactElement {
+export function Dashboard({ file, entries, activeFilters, theme, icons, panels = ["stats", "rate", "groups", "entries"], banner = false, replayControls }: DashboardProps): React.ReactElement {
   const [selected, setSelected] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [browser, setBrowser] = useState(false);
@@ -76,6 +78,10 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
   const [query, setQuery] = useState("");
   const [entryCursor, setEntryCursor] = useState(0);
   const [alertIndex, setAlertIndex] = useState(0);
+  const [fieldMenu, setFieldMenu] = useState(false);
+  const [fieldCursor, setFieldCursor] = useState(0);
+  const [field, setField] = useState<FieldValue | null>(null);
+  const fields = useMemo(() => fieldValues(entries), [entries]);
 
   const stats = useMemo(() => {
     const levels = { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, UNKNOWN: 0 };
@@ -93,7 +99,7 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
   }, [entries]);
 
   const groups = useMemo(() => groupEntries(entries), [entries]);
-  const visibleEntries = useMemo(() => filterEntries(entries, query), [entries, query]);
+  const visibleEntries = useMemo(() => filterEntries(field ? entries.filter(e => matchesField(e, field)) : entries, query), [entries, query, field]);
   const recentErrors = recentErrorCount(entries, Date.now());
 
   // Per-level series sharing one time axis.
@@ -116,6 +122,16 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
   }, [entries, stats]);
 
   const handleKey = (input: string, key: Key) => {
+    if (fieldMenu) {
+      if (key.escape) { setFieldMenu(false); return; }
+      if (key.upArrow) setFieldCursor(i => Math.max(0, i - 1));
+      if (key.downArrow) setFieldCursor(i => Math.min(Math.max(0, fields.length - 1), i + 1));
+      if (key.return && fields[fieldCursor]) {
+        setField(fields[fieldCursor]!); setFieldMenu(false); setBrowser(true); setEntryCursor(0);
+      }
+      if (input === "c") { setField(null); setFieldMenu(false); }
+      return;
+    }
     if (searching) {
       if (key.escape) { setSearching(false); setQuery(""); return; }
       if (key.return) { setSearching(false); return; }
@@ -123,7 +139,13 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
       if (input && input.length === 1 && !key.ctrl && !key.meta) setQuery((q) => q + input);
       return;
     }
+    if (replayControls) {
+      if (input === " ") { replayControls.onToggle(); return; }
+      if (input === "+" || input === "=") { replayControls.onSpeed(2); return; }
+      if (input === "-") { replayControls.onSpeed(0.5); return; }
+    }
     if (input === "q" || key.escape) process.exit(0);
+    if (input === "f") { setFieldCursor(0); setFieldMenu(true); return; }
     if (input === "e") { setBrowser((v) => !v); setEntryCursor(0); return; }
     if (input === "a") { setAlertIndex((i) => (i + 1) % ALERT_THRESHOLDS.length); return; }
     if (input === "/") { setBrowser(true); setSearching(true); return; }
@@ -197,7 +219,7 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
       {panels.includes("groups") && <Box flexDirection="column">
         <Text bold>
           top message groups{" "}
-          <Text dimColor>({groups.length} total · ↑↓ select · enter expand · e entries · a alert · q quit)</Text>
+          <Text dimColor>({groups.length} total · ↑↓ select · enter expand · e entries · f fields · a alert · q quit)</Text>
         </Text>
         {groups.length === 0 && <Text dimColor>waiting for log lines…</Text>}
         {groups.slice(0, 10).map((group, i) => {
@@ -225,15 +247,24 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
         })}
       </Box>}
 
+      {fieldMenu && <Box flexDirection="column">
+        <Text bold>metadata fields · ↑↓ select · enter filter · c clear · esc close</Text>
+        {fields.slice(Math.max(0, fieldCursor - 4), fieldCursor + 6).map((f, i) =>
+          <Text key={JSON.stringify([f.field, f.value])} color={Math.max(0, fieldCursor - 4) + i === fieldCursor ? "cyan" : undefined}>
+            {f.field}={f.value} ×{f.count}
+          </Text>)}
+        {fields.length === 0 && <Text dimColor>no metadata fields</Text>}
+      </Box>}
       {browser && panels.includes("entries") && (
         <Box flexDirection="column" marginTop={1}>
           <Text bold>entries <Text dimColor>(↑↓ scroll · / search · e close)</Text></Text>
+          {field && <Text dimColor>field: {field.field}={field.value} · f to change</Text>}
           {searching && <Text color="yellow">/{query}▌</Text>}
           {!searching && query && <Text dimColor>filter: /{query}/ ({visibleEntries.length})</Text>}
           {visibleEntries.slice(Math.max(0, entryCursor - 4), entryCursor + 6).map((entry, i) => {
             const actual = Math.max(0, entryCursor - 4) + i;
             return <Text key={`${entry.line}:${actual}`} color={actual === entryCursor ? "cyan" : undefined}>
-              {actual === entryCursor ? "❯ " : "  "}{String(entry.line + 1).padStart(5)} {entry.level.padEnd(7)} {entry.message}
+              {actual === entryCursor ? "❯ " : "  "}{String(entry.line + 1).padStart(5)} {entry.level.padEnd(7)} {file.includes(", ") && entry.source ? `[${entry.source}] ` : ""}{entry.message}
             </Text>;
           })}
           {visibleEntries.length === 0 && <Text dimColor>no matching entries</Text>}

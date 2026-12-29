@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFile, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rename, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { followLines, LineAssembler } from "../src/tailer.js";
@@ -57,6 +57,50 @@ async function nextWithTimeout<T>(promise: Promise<T>): Promise<T> {
 }
 
 describe("followLines", () => {
+  test("reads appends made after a snapshot and before following starts", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "logscope-offset-"));
+    const file = join(dir, "app.log");
+    const signal = new AbortController();
+    const iterator = followLines(file, { pollMs: 5, startOffset: 5, startLine: 1, signal: signal.signal });
+    try {
+      await writeFile(file, "seed\n");
+      await appendFile(file, "next\n");
+      await expect(nextWithTimeout(iterator.next())).resolves.toEqual({
+        done: false, value: { line: 1, text: "next" },
+      });
+    } finally {
+      signal.abort();
+      await iterator.return(undefined);
+      await rm(dir, { recursive: true });
+    }
+  });
+
+  test("detects replacement of an open file and restarts at line zero", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "logscope-rotate-open-"));
+    const file = join(dir, "app.log");
+    const signal = new AbortController();
+    const iterator = followLines(file, { pollMs: 5, startLine: 1, signal: signal.signal });
+    try {
+      await writeFile(file, "seed\n");
+      const first = iterator.next();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      await appendFile(file, "one\n");
+      await expect(nextWithTimeout(first)).resolves.toEqual({ done: false, value: { line: 1, text: "one" } });
+      await rename(file, join(dir, "app.log.1"));
+      await writeFile(file, "replacement\n");
+      await expect(nextWithTimeout(iterator.next())).resolves.toEqual({
+        done: false, value: { line: -1, text: "__TRUNCATED__" },
+      });
+      await expect(nextWithTimeout(iterator.next())).resolves.toEqual({
+        done: false, value: { line: 0, text: "replacement" },
+      });
+    } finally {
+      signal.abort();
+      await iterator.return(undefined);
+      await rm(dir, { recursive: true });
+    }
+  });
+
   test("yields appended lines and truncation markers", async () => {
     const dir = await mkdtemp(join(tmpdir(), "logscope-follow-"));
     const file = join(dir, "app.log");

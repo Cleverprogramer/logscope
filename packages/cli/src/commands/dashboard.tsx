@@ -2,7 +2,9 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import React from "react";
 import { render } from "ink";
+import { ReplayDashboard } from "../dashboard/replay.js";
 import { Dashboard } from "../dashboard/Dashboard.js";
+import { expandPaths } from "../reader.js";
 import { parseLog } from "../parser/index.js";
 import { followLines } from "../tailer.js";
 import { parseSince } from "../filter.js";
@@ -20,6 +22,9 @@ export interface DashboardOptions {
   ascii?: boolean;
   icons?: boolean;
   banner?: boolean;
+  replay?: boolean;
+  speed?: string;
+  panels?: string;
 }
 
 const LEVEL_ALIASES = ["error", "warn", "warning", "info", "debug", "unknown"];
@@ -29,19 +34,18 @@ const LEVEL_ALIASES = ["error", "warn", "warning", "info", "debug", "unknown"];
  * Loads the file, applies filters, then follows appends and re-renders as
  * new lines land.
  */
-export async function dashboardCommand(file: string, options: DashboardOptions): Promise<void> {
-  let content: string;
-  try {
-    content = await Bun.file(file).text();
-  } catch {
-    throw new Error(`file not found: ${file}`);
-  }
-
+export async function dashboardCommand(input: string | string[], options: DashboardOptions): Promise<void> {
+  const paths = [...new Set((await Promise.all((Array.isArray(input) ? input : [input]).map(expandPaths))).flat())];
+  const contents = await Promise.all(paths.map(async path => {
+    try { return Buffer.from(await Bun.file(path).arrayBuffer()); }
+    catch { throw new Error(`file not found: ${path}`); }
+  }));
+  const file = paths.join(", ");
   const activeFilters: string[] = [];
   const config = getConfig();
   setAsciiMode(options.ascii);
   const theme: DashboardTheme = getTheme(options.theme ?? config.theme, config.colors);
-  const panels = resolvePanels(config.dashboard?.panels);
+  const panels = resolvePanels(options.panels !== undefined ? options.panels.split(",").map(p => p.trim()).filter(Boolean) : config.dashboard?.panels);
   activeFilters.push(`theme=${theme.name}`);
   const levelsWanted = options.level
     ? new Set(
@@ -70,35 +74,45 @@ export async function dashboardCommand(file: string, options: DashboardOptions):
     return true;
   };
 
-  let entries = parseLog(content).entries.filter(matches);
+  // Retain a partial final line for the follower to complete after the snapshot.
+  const offsets = contents.map(bytes => options.replay ? bytes.length : bytes.lastIndexOf(10) + 1);
+  let entries = contents.flatMap((bytes, i) => parseLog(bytes.subarray(0, offsets[i]).toString("utf8")).entries
+    .map(entry => ({ ...entry, source: paths[i]! })).filter(matches));
+  if (paths.length > 1) entries.sort((a, b) => (a.timestamp?.getTime() ?? Infinity) - (b.timestamp?.getTime() ?? Infinity) || 0);
+
+  if (options.replay) {
+    const speed = Number(options.speed ?? "1");
+    if (!Number.isFinite(speed) || speed <= 0 || speed > 64) throw new Error("--speed must be between 0 and 64");
+    const instance = render(<ReplayDashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} speed={speed} />, { exitOnCtrlC: true });
+    await instance.waitUntilExit();
+    return;
+  }
 
   const instance = render(
     <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} />,
     { exitOnCtrlC: true },
   );
 
-  let nextLine = entries.length > 0 ? entries[entries.length - 1]!.line + 1 : 0;
   const controller = new AbortController();
-
-  const follow = (async () => {
+  const follow = Promise.all(paths.map(async (path, i) => {
+    const offset = offsets[i]!;
+    const startLine = contents[i]!.subarray(0, offset).reduce((count, byte) => count + (byte === 10 ? 1 : 0), 0);
     try {
-      for await (const { line, text } of followLines(file, {
-        pollMs: 250,
-        startLine: nextLine,
-        signal: controller.signal,
+      for await (const { line, text } of followLines(path, {
+        pollMs: 250, startLine, startOffset: offset, signal: controller.signal,
       })) {
         if (text === "__TRUNCATED__") continue;
-        const entry = parseArrivedLine(text, line);
+        const entry = { ...parseArrivedLine(text, line), source: path };
         if (!matches(entry)) continue;
         entries = [...entries, entry];
         instance.rerender(
-          <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} />,
+          <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} />
         );
       }
-    } catch {
-      // File vanished mid-follow — leave the last rendered state up.
+    } catch (error) {
+      console.error(`could not follow ${path}: ${error instanceof Error ? error.message : error}`);
     }
-  })();
+  }));
 
   await instance.waitUntilExit();
   controller.abort();
@@ -119,15 +133,18 @@ export function registerDashboardCommand(program: Command): void {
   program
     .command("dashboard")
     .description("Open the live-updating terminal dashboard for a log file")
-    .argument("<file>", "path to the log file")
+    .argument("<files...>", "log files or glob patterns")
     .option("--level <levels>", 'filter by level(s), e.g. "error,warn"')
     .option("--since <when>", 'only include entries after this time ("30s", "2h", ISO date)')
     .option("--grep <pattern>", "filter by text/regex match")
     .option("--theme <name>", "color theme: default, dracula, solarized, monokai, nord")
+    .option("--panels <names>", "comma-separated dashboard panels: stats,rate,groups,entries")
     .option("--ascii", "use ASCII-only symbols")
     .option("--icons", "prefix levels with semantic icons")
+    .option("--replay", "replay historical entries in the dashboard")
+    .option("--speed <n>", "replay speed multiplier", "1")
     .option("--banner", "show a static startup branding banner")
-    .action(async (file: string, options: DashboardOptions) => {
+    .action(async (file: string[], options: DashboardOptions) => {
       try {
         await dashboardCommand(file, options);
       } catch (error) {
