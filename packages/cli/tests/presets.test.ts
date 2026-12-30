@@ -33,3 +33,12 @@ test("global preset applies to read and scan from stdin", async () => {
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("built-in parser packs parse common timestamped layouts", async () => {
+  const { getPreset, BUILTIN_PRESETS } = await import("../src/presets.js");
+  const { compileFormat } = await import("../src/parser/custom.js");
+  expect(Object.keys(BUILTIN_PRESETS)).toEqual(["iso-level", "bracket-level", "logfmt"]);
+  const format = await getPreset("/tmp/nonexistent-logscope-presets.json", "bracket-level");
+  expect(compileFormat(format)("[2026-01-01T00:00:00Z] [ERROR] failed")?.level).toBe("ERROR");
+  await expect(getPreset("/tmp/nonexistent-logscope-presets.json", "__proto__")).rejects.toThrow();
+});

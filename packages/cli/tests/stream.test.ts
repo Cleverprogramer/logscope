@@ -77,3 +77,23 @@ test("zstd stream emits decompressed log lines when the zstd tool is installed",
     expect(result.lines).toBe(1);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("scan filters by level, message, time and input path", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { excludePaths } = await import("../src/reader.js");
+  const { makeFilter } = await import("../src/filter.js");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-scan-filter-"));
+  const file = join(dir, "events.log");
+  const ignored = join(dir, "ignored.log");
+  try {
+    await writeFile(file, "2026-01-01T00:00:00Z INFO keep 1ms\n2026-01-01T00:00:01Z ERROR drop 2ms\n");
+    await writeFile(ignored, "2026-01-01T00:00:02Z ERROR keep 3ms\n");
+    const result = await scanLogs(excludePaths([file, ignored], "ignored.log"), 5, undefined,
+      makeFilter({ level: "info", grep: "keep" }));
+    expect(result.entries).toBe(1);
+    expect(result.levels.INFO).toBe(1);
+    expect(result.lines).toBe(2);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

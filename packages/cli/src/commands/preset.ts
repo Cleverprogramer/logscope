@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { DEFAULT_PRESETS_FILE, getPreset, readPresets, removePreset, savePreset } from "../presets.js";
+import { BUILTIN_PRESETS, DEFAULT_PRESETS_FILE, getPreset, readPresets, removePreset, savePreset } from "../presets.js";
 
 export function registerPresetCommand(program: Command) {
   const command = program.command("preset").description("Manage reusable parser formats");
@@ -9,7 +9,7 @@ export function registerPresetCommand(program: Command) {
       try { await savePreset(options.file, name, options.format, options.replace); console.log("saved " + name); } catch (error) { fail(error); }
     });
   command.command("list").option("--file <path>", "presets file", DEFAULT_PRESETS_FILE).action(async (options: { file: string }) => {
-    try { console.log(JSON.stringify(await readPresets(options.file, true), null, 2)); } catch (error) { fail(error); }
+    try { console.log(JSON.stringify({ ...BUILTIN_PRESETS, ...await readPresets(options.file, true) }, null, 2)); } catch (error) { fail(error); }
   });
   command.command("show <name>").option("--file <path>", "presets file", DEFAULT_PRESETS_FILE).action(async (name: string, options: { file: string }) => {
     try { console.log(await getPreset(options.file, name)); } catch (error) { fail(error); }

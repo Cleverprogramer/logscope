@@ -1,0 +1,14 @@
+name: Log performance budget
+on: [pull_request]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Produce or download artifacts/baseline.log and artifacts/candidate.log first.
+      - uses: ./.github/actions/logscope-budget
+        with:
+          before: artifacts/baseline.log
+          after: artifacts/candidate.log
+          p95-increase: "20"
+          error-increase: "1"
