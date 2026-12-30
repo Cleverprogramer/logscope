@@ -436,7 +436,8 @@ also define its own `cooldown` duration. Service-spike confidence is a
 heuristic based on robust-score strength and the number of baseline buckets.
 
 `spans` reads `trace_id`, `span_id`, and `parent_span_id` metadata, with
-optional `duration_ms` or start/end timestamps. `flow` aggregates parent-child
+optional `duration_ms` or start/end timestamps. It also reports the estimated
+critical path from the span tree and flags incomplete timing data. `flow` aggregates parent-child
 edges where the service name changes. The source adapters stream output and
 can be piped into the normal parser:
 
