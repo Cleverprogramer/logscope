@@ -13,7 +13,8 @@ export function* csvRows(rows: unknown[][]): Generator<string> {
   for (const row of rows) yield row.map(csvCell).join(",") + "\r\n";
 }
 
-const DEFAULT_FIELDS = ["timestamp", "level", "source", "line", "message"];
+export const DEFAULT_EXPORT_FIELDS = ["timestamp", "level", "source", "line", "message"];
+const DEFAULT_FIELDS = DEFAULT_EXPORT_FIELDS;
 export function entryCsv(entries: LogEntry[], fields: string[] = DEFAULT_FIELDS): Generator<string> {
   const valid = new Set(["timestamp", "level", "source", "line", "message", "raw", "metadata"]);
   if (!fields.length || fields.some(f => !valid.has(f) && !(f.startsWith("metadata.") && f.length > 9)))
@@ -49,6 +50,41 @@ export async function* streamEntryCsv(entries: AsyncIterable<LogEntry>, fields: 
       return entry[field as keyof LogEntry];
     });
     yield* csvRows([row]);
+  }
+}
+
+function exportValues(entry: LogEntry, fields: string[]): Record<string, unknown> {
+  return Object.fromEntries(fields.map(field => {
+    if (field === "timestamp") return [field, entry.timestamp?.toISOString() ?? null];
+    if (field === "line") return [field, entry.line + 1];
+    if (field === "metadata") return [field, entry.metadata ?? null];
+    if (field.startsWith("metadata.")) return [field, fieldAt(entry.metadata, field.slice(9)) ?? null];
+    return [field, entry[field as keyof LogEntry]];
+  }));
+}
+
+function validateJsonlFields(fields: string[]) {
+  const valid = new Set(["timestamp", "level", "source", "line", "message", "raw", "metadata"]);
+  if (!fields.length || fields.some(f => !valid.has(f) && !(f.startsWith("metadata.") && f.length > 9)))
+    throw new Error("invalid export fields; use entry fields or metadata.<path>");
+}
+
+/** Emit one selected entry object per line as JSON Lines. */
+export function* entryJsonl(entries: Iterable<LogEntry>, fields: string[] = DEFAULT_FIELDS, redact = false): Generator<string> {
+  validateJsonlFields(fields);
+  for (const original of entries) {
+    const entry = redact ? redactEntries([original])[0]! : original;
+    yield JSON.stringify(exportValues(entry, fields)) + "\n";
+  }
+}
+
+/** Stream selected entries as JSON Lines without retaining the source. */
+export async function* streamEntryJsonl(entries: AsyncIterable<LogEntry>, fields: string[] = DEFAULT_FIELDS,
+  redact = false): AsyncGenerator<string> {
+  validateJsonlFields(fields);
+  for await (const original of entries) {
+    const entry = redact ? redactEntries([original])[0]! : original;
+    yield JSON.stringify(exportValues(entry, fields)) + "\n";
   }
 }
 
