@@ -10,6 +10,15 @@ export { parseJson, parseJsonLine } from "./json.js";
 export { parsePlain, parsePlainLine } from "./plain.js";
 
 let defaultFormat: string | undefined;
+let cachedTemplate: string | undefined;
+let cachedParser: ReturnType<typeof compileFormat> | undefined;
+function parserFor(template: string) {
+  if (cachedTemplate !== template) {
+    cachedParser = compileFormat(template);
+    cachedTemplate = template;
+  }
+  return cachedParser!;
+}
 export function setDefaultFormat(template: string | undefined) {
   if (template !== undefined) compileFormat(template);
   defaultFormat = template;
@@ -86,7 +95,7 @@ export function parseLog(content: string, options: ParseOptions = {}): ParseResu
   const startLine = options.startLine ?? 0;
 
   const template = options.formatTemplate ?? defaultFormat;
-  const custom = template ? compileFormat(template) : undefined;
+  const custom = template ? parserFor(template) : undefined;
   const entries: LogEntry[] = [];
   let unparsedLines = 0;
 

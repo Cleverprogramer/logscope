@@ -293,6 +293,60 @@ Space to pause or restart and `+` / `-` to change speed. Untimed entries
 appear at the end of replay. Baseline windows are anchored to the latest
 timestamp in the input.
 
+## Performance and large logs
+
+```bash
+# Check budgets. Exit 1 means a budget failed, 2 means invalid input or too few samples.
+logscope budget app.log --p95-ms 250 --error-percent 2 --min-samples 20 --json
+
+# Compare services using the service, service.name, app or application metadata.
+logscope services 'logs/*.jsonl' --json
+logscope services app.log --field deployment.service
+
+# Compare two releases. Latency uses relative percent and errors use percentage points.
+logscope regression before.log after.log --p95-increase 20 --error-increase 1 --json
+
+# Stream large files with bounded memory. Group counts are estimates with an error bound.
+logscope scan huge.log.gz --groups 100 --json
+
+# Inspect metadata types and compare with a previous version.
+logscope schema after.jsonl --against before.jsonl --json
+
+# Export filtered entries or grouped summaries.
+logscope export app.log --level error --fields timestamp,level,message,metadata.service -o errors.csv
+logscope export app.log --kind services > services.csv
+```
+
+Budget and regression checks use one duration per entry, preferring numeric
+`duration_ms`, `durationMs`, `latency_ms` or `latencyMs` metadata and then the first
+duration in the message. Error rates use all entries, including unparsed lines, as the denominator.
+Regression returns 1 for a regression and 2 for insufficient data or invalid
+input. Use `--no-latency` or `--no-errors` to skip a regression check.
+
+`scan` supports plain text, gzip and stdin. It caps physical lines and tracks
+at most `--groups` message signatures. Its group counts are upper estimates,
+with `error` giving the maximum overcount. Streaming zstd is unavailable.
+Schema paths use JSON Pointer escaping and inspect metadata up to five levels.
+
+## Replay annotations and parser presets
+
+```bash
+logscope annotation add events.json 2026-01-01T10:00:00Z "Release deployed"
+logscope annotation list events.json
+logscope dashboard app.log --replay --annotations events.json
+logscope annotation remove events.json 00000000-0000-0000-0000-000000000000
+
+logscope preset save myapp --format '{timestamp} [{level}] {message}'
+logscope preset list
+logscope --preset myapp read app.log --out jsonl
+logscope --preset myapp scan app.log --json
+```
+
+Presets are stored in `.logscope-presets.json` in the current directory.
+Use `--file` on preset commands and `--presets-file` when selecting a preset
+to use another location. Saving an existing name requires `--replace`.
+An explicit `read --format` takes precedence over the selected preset.
+
 ## Reports and integrations
 
 ### `report` — shareable output
