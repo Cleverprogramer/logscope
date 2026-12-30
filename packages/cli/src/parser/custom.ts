@@ -39,6 +39,8 @@ export function compileFormat(template: string): CustomParser {
     throw new Error('--format template must contain a {message} or {msg} token');
   }
 
+  if (messageCount > 1) throw new Error("--format template must contain only one message token");
+
   const parts: Array<{ kind: "literal" | "timestamp" | "level" | "message"; text?: string }> = [];
   let lastIndex = 0;
   for (const match of template.matchAll(TOKEN_RE)) {
