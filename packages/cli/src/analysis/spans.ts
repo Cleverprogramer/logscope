@@ -13,6 +13,37 @@ export interface SpanNode {
   children: SpanNode[];
 }
 
+export interface CriticalPathSpan { spanId: string; name: string; service: string; durationMs: number | null; exclusiveMs: number | null }
+export interface CriticalPath { durationMs: number | null; spans: CriticalPathSpan[]; complete: boolean }
+
+/** Estimate the longest dependency path from inclusive span durations. */
+export function findCriticalPath(roots: SpanNode[]): CriticalPath {
+  type Candidate = CriticalPath & { knownDuration: number };
+  function visit(node: SpanNode): Candidate | null {
+    if (node.durationMs === null) return null;
+    const childDurations = node.children.map(child => child.durationMs);
+    if (childDurations.some(duration => duration === null)) return null;
+    const childCandidates = node.children.map(visit).filter((candidate): candidate is Candidate => candidate !== null);
+    if (node.children.length && childCandidates.length !== node.children.length) return null;
+    const bestChild = childCandidates.sort((a, b) => b.knownDuration - a.knownDuration)[0];
+    const exclusiveMs = Math.max(0, node.durationMs - childDurations.reduce<number>((sum, duration) => sum + (duration ?? 0), 0));
+    const childPath = bestChild?.spans ?? [];
+    const durationMs = exclusiveMs + (bestChild?.knownDuration ?? 0);
+    return { durationMs, knownDuration: durationMs, complete: true,
+      spans: [{ spanId: node.spanId, name: node.name, service: node.service, durationMs: node.durationMs, exclusiveMs }, ...childPath] };
+  }
+  const candidates = roots.map(visit).filter((candidate): candidate is Candidate => candidate !== null)
+    .sort((a, b) => b.knownDuration - a.knownDuration);
+  if (candidates.length) {
+    const best = candidates[0]!;
+    return { durationMs: best.durationMs, complete: true, spans: best.spans };
+  }
+  const fallback = roots[0];
+  return { durationMs: null, complete: false, spans: fallback
+    ? [{ spanId: fallback.spanId, name: fallback.name, service: fallback.service, durationMs: fallback.durationMs, exclusiveMs: null }]
+    : [] };
+}
+
 function text(value: unknown): string | null { return typeof value === "string" && value.trim() ? value.trim() : null; }
 function number(value: unknown): number | null { return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null; }
 
@@ -49,6 +80,6 @@ export function buildSpanTraces(entries: LogEntry[], traceFilter?: string) {
     }
     const sort = (items: SpanNode[]) => { items.sort((a, b) => (a.start ?? "").localeCompare(b.start ?? "") || a.spanId.localeCompare(b.spanId)); items.forEach(item => sort(item.children)); };
     sort(roots);
-    return { traceId, spans: [...nodes.values()].length, roots };
+    return { traceId, spans: [...nodes.values()].length, roots, criticalPath: findCriticalPath(roots) };
   });
 }
