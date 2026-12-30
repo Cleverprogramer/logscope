@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareSchemas, summarizeSchema } from "../src/analysis/schema.js";
+import { compareSchemas, schemaGateViolations, summarizeSchema } from "../src/analysis/schema.js";
 import type { LogEntry } from "../src/types.js";
 
 const entry = (metadata?: Record<string, unknown>): LogEntry => ({
@@ -20,4 +20,24 @@ test("schema comparison detects additions, removals and changed types", () => {
   expect(target.added.map(f => f.path)).toEqual(["/fresh"]);
   expect(target.removed.map(f => f.path)).toEqual(["/old"]);
   expect(target.changed[0]?.typesChanged).toBe(true);
+});
+
+test("schema gates can fail on breaking or any changes", () => {
+  const changes = compareSchemas(
+    summarizeSchema([entry({ kept: 1, removed: true, oldType: 1, steady: "x" })]),
+    summarizeSchema([entry({ kept: 1, newField: true, oldType: "x", steady: "x" }), entry({})]),
+  );
+
+  expect(schemaGateViolations(changes, ["breaking"])).toEqual([
+    "removed field /removed",
+    "changed types for /oldType",
+  ]);
+  expect(schemaGateViolations(changes, ["any"])).toEqual([
+    "added field /newField",
+    "removed field /removed",
+    "changed missing rate for /kept",
+    "changed types for /oldType",
+    "changed missing rate for /oldType",
+    "changed missing rate for /steady",
+  ]);
 });

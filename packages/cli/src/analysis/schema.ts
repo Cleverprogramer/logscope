@@ -38,3 +38,32 @@ export function compareSchemas(before: SchemaSummary, after: SchemaSummary) {
   });
   return { added, removed, changed };
 }
+
+export type SchemaGateRule = "any" | "breaking" | "added" | "removed" | "type-change" | "missing-rate";
+
+/** Return human-readable schema changes that violate the selected CI gate. */
+export function schemaGateViolations(
+  changes: ReturnType<typeof compareSchemas>,
+  rules: SchemaGateRule[],
+): string[] {
+  const selected = new Set(rules);
+  if (selected.has("any")) {
+    selected.add("added");
+    selected.add("removed");
+    selected.add("type-change");
+    selected.add("missing-rate");
+  }
+  if (selected.has("breaking")) {
+    selected.add("removed");
+    selected.add("type-change");
+  }
+
+  const violations: string[] = [];
+  if (selected.has("added")) violations.push(...changes.added.map((field) => `added field ${field.path}`));
+  if (selected.has("removed")) violations.push(...changes.removed.map((field) => `removed field ${field.path}`));
+  for (const field of changes.changed) {
+    if (selected.has("type-change") && field.typesChanged) violations.push(`changed types for ${field.path}`);
+    if (selected.has("missing-rate") && field.missingRateChanged) violations.push(`changed missing rate for ${field.path}`);
+  }
+  return violations;
+}
