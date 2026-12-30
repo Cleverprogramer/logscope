@@ -9,6 +9,21 @@ export { detectFormat, type LogFormat } from "./detect.js";
 export { parseJson, parseJsonLine } from "./json.js";
 export { parsePlain, parsePlainLine } from "./plain.js";
 
+let defaultFormat: string | undefined;
+let cachedTemplate: string | undefined;
+let cachedParser: ReturnType<typeof compileFormat> | undefined;
+function parserFor(template: string) {
+  if (cachedTemplate !== template) {
+    cachedParser = compileFormat(template);
+    cachedTemplate = template;
+  }
+  return cachedParser!;
+}
+export function setDefaultFormat(template: string | undefined) {
+  if (template !== undefined) compileFormat(template);
+  defaultFormat = template;
+}
+
 export const DEFAULT_MAX_LINE_LENGTH = 64 * 1024;
 const TRUNCATED_SUFFIX = " ... [truncated]";
 
@@ -79,7 +94,8 @@ export function parseLog(content: string, options: ParseOptions = {}): ParseResu
   const format = detectFormat(lines);
   const startLine = options.startLine ?? 0;
 
-  const custom = options.formatTemplate ? compileFormat(options.formatTemplate) : undefined;
+  const template = options.formatTemplate ?? defaultFormat;
+  const custom = template ? parserFor(template) : undefined;
   const entries: LogEntry[] = [];
   let unparsedLines = 0;
 
