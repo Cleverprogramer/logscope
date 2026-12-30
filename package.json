@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Terminal-based log analysis & observability toolkit",
+  "license": "MIT",
   "workspaces": ["packages/*"],
   "scripts": {
     "test": "bun test",
@@ -11,6 +12,7 @@
     "dev": "bun run packages/cli/src/index.ts",
     "demo:gif": "bun run scripts/capture-demo.ts",
     "perf:smoke": "bun run scripts/perf-smoke.ts",
+    "release:check": "bun run typecheck && bun test && bun run quickstart && bun run perf:smoke && bun run packages/cli/scripts/smoke-pack.ts",
     "quickstart": "bun run dev -- stats sample.log --top 5"
   },
   "devDependencies": {
