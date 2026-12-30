@@ -6,7 +6,7 @@ import { render } from "ink";
 import { readAnnotations } from "../annotations.js";
 import { ReplayDashboard } from "../dashboard/replay.js";
 import { Dashboard } from "../dashboard/Dashboard.js";
-import { expandPaths } from "../reader.js";
+import { expandPaths, excludePaths } from "../reader.js";
 import { parseLog } from "../parser/index.js";
 import { followLines } from "../tailer.js";
 import { parseSince } from "../filter.js";
@@ -16,6 +16,8 @@ import { getConfig } from "../config.js";
 import { setAsciiMode } from "../symbols.js";
 import { resolvePanels } from "../dashboard/layout.js";
 import { LiveAlertRuleEvaluator, validateAlertRules, type AlertResult } from "../analysis/alert-rules.js";
+import { retainRecent } from "../dashboard/retention.js";
+import { collectStringOption } from "./option-collectors.js";
 
 export interface DashboardOptions {
   level?: string;
@@ -30,6 +32,8 @@ export interface DashboardOptions {
   panels?: string;
   annotations?: string;
   rules?: string;
+  maxEntries?: string;
+  exclude?: string[];
 }
 
 const LEVEL_ALIASES = ["error", "warn", "warning", "info", "debug", "unknown"];
@@ -40,13 +44,18 @@ const LEVEL_ALIASES = ["error", "warn", "warning", "info", "debug", "unknown"];
  * new lines land.
  */
 export async function dashboardCommand(input: string | string[], options: DashboardOptions): Promise<void> {
-  const paths = [...new Set((await Promise.all((Array.isArray(input) ? input : [input]).map(expandPaths))).flat())];
+  const expanded = [...new Set((await Promise.all((Array.isArray(input) ? input : [input]).map(expandPaths))).flat())];
+  const paths = excludePaths(expanded, options.exclude);
+  if (paths.length === 0) throw new Error("all input files were excluded");
+  const maxEntries = Number(options.maxEntries ?? "10000");
+  if (!Number.isSafeInteger(maxEntries) || maxEntries < 1) throw new Error("--max-entries must be a positive integer");
   const contents = await Promise.all(paths.map(async path => {
     try { return Buffer.from(await Bun.file(path).arrayBuffer()); }
     catch { throw new Error(`file not found: ${path}`); }
   }));
   const file = paths.join(", ");
   const activeFilters: string[] = [];
+  activeFilters.push(`retention=${maxEntries}`);
   if (options.rules && options.replay) throw new Error("--rules is only supported in live dashboard mode");
   const config = getConfig();
   setAsciiMode(options.ascii);
@@ -86,7 +95,7 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
   const offsets = contents.map(bytes => options.replay ? bytes.length : bytes.lastIndexOf(10) + 1);
   const allEntries = contents.flatMap((bytes, i) => parseLog(bytes.subarray(0, offsets[i]).toString("utf8")).entries
     .map(entry => ({ ...entry, source: paths[i]! })));
-  let entries = allEntries.filter(matches);
+  let entries = retainRecent(allEntries.filter(matches), maxEntries);
   if (paths.length > 1) entries.sort((a, b) => (a.timestamp?.getTime() ?? Infinity) - (b.timestamp?.getTime() ?? Infinity) || 0);
 
   let alertEvaluator: LiveAlertRuleEvaluator | null = null;
@@ -123,7 +132,7 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
         if (text === "__TRUNCATED__") continue;
         const entry = { ...parseArrivedLine(text, line), source: path };
         if (alertEvaluator) alertResults = alertEvaluator.push(entry);
-        if (matches(entry)) entries = [...entries, entry];
+        if (matches(entry)) entries = retainRecent([...entries, entry], maxEntries);
         instance.rerender(
           <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} alertResults={alertResults} />
         );
@@ -162,6 +171,8 @@ export function registerDashboardCommand(program: Command): void {
     .option("--icons", "prefix levels with semantic icons")
     .option("--annotations <file>", "show annotations during replay")
     .option("--rules <file>", "show live rolling status for JSON alert rules")
+    .option("--max-entries <n>", "maximum recent entries retained by the dashboard", "10000")
+    .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collectStringOption, [])
     .option("--replay", "replay historical entries in the dashboard")
     .option("--speed <n>", "replay speed multiplier", "1")
     .option("--banner", "show a static startup branding banner")
