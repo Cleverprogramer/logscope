@@ -142,7 +142,7 @@ export function registerDashboardCommand(program: Command): void {
     .option("--since <when>", 'only include entries after this time ("30s", "2h", ISO date)')
     .option("--grep <pattern>", "filter by text/regex match")
     .option("--theme <name>", "color theme: default, dracula, solarized, monokai, nord")
-    .option("--panels <names>", "comma-separated dashboard panels: stats,rate,groups,entries")
+    .option("--panels <names>", "comma-separated dashboard panels: stats,rate,services,groups,entries")
     .option("--ascii", "use ASCII-only symbols")
     .option("--icons", "prefix levels with semantic icons")
     .option("--annotations <file>", "show annotations during replay")

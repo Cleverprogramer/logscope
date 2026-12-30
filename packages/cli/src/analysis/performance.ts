@@ -55,7 +55,7 @@ export function checkBudgets(summary: PerformanceSummary, limits: BudgetLimits):
   return checks;
 }
 
-export function serviceSummaries(entries: LogEntry[], field?: string) {
+export function serviceSummaries(entries: LogEntry[], field?: string, mapping: Record<string, string> = {}) {
   const groups = new Map<string, LogEntry[]>();
   for (const entry of entries) {
     const candidates = field ? [field] : ["service.name", "service", "app", "application"];
@@ -64,6 +64,7 @@ export function serviceSummaries(entries: LogEntry[], field?: string) {
       const value = fieldAt(entry.metadata, key);
       if (typeof value === "string" && value.trim()) { name = value; break; }
     }
+    name = mapping[name] ?? name;
     const group = groups.get(name);
     if (group) group.push(entry);
     else groups.set(name, [entry]);
