@@ -27,13 +27,13 @@ export function detectServiceSpikes(entries: LogEntry[], bucketMs: number, sensi
 
 export async function streamDetectServiceSpikes(paths: string[], bucketMs: number, sensitivity = 3,
   field?: string, level: LogEntry["level"] = "ERROR", maxBuckets = 100_000,
-  matches?: (entry: LogEntry) => boolean): Promise<ServiceSpike[]> {
+  matches?: (entry: LogEntry) => boolean, exclude?: string | string[]): Promise<ServiceSpike[]> {
   if (!Number.isFinite(bucketMs) || bucketMs <= 0) throw new Error("bucket width must be positive");
   if (!Number.isFinite(sensitivity) || sensitivity <= 0) throw new Error("sensitivity must be positive");
   if (!Number.isSafeInteger(maxBuckets) || maxBuckets < 4) throw new Error("max buckets must be at least 4");
   const groups = new Map<string, Map<number, number>>();
   let bucketCount = 0;
-  for await (const entry of streamEntries(paths, { matches })) {
+  for await (const entry of streamEntries(paths, { matches, exclude })) {
     if (entry.level !== level || !entry.timestamp) continue;
     const keys = field ? [field] : ["service.name", "service", "app", "application"];
     let service = "unknown";

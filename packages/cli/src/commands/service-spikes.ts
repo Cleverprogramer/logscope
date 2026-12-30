@@ -4,6 +4,7 @@ import { parseDurationMs } from "../filter.js";
 import { detectServiceSpikes, streamDetectServiceSpikes } from "../analysis/service-anomalies.js";
 import type { LogEntry } from "../types.js";
 import { makeFilter, type LevelFilterOptions } from "../filter.js";
+import { collectStringOption } from "./option-collectors.js";
 
 export function registerServiceSpikesCommand(program: Command) {
   program.command("service-spikes").description("Find anomalous error bursts independently for each service")
@@ -12,7 +13,8 @@ export function registerServiceSpikesCommand(program: Command) {
     .option("--level <level>", "event level to watch", "ERROR").option("--json")
     .option("--stream", "count service buckets without loading entries").option("--max-buckets <n>", "maximum retained service/time buckets", "100000")
     .option("--where <query>").option("--grep <pattern>").option("--after <when>").option("--before <when>")
-    .action(async (files: string[], options: LevelFilterOptions & { bucket: string; sensitivity: string; field?: string; level: string; json?: boolean; stream?: boolean; maxBuckets: string }) => {
+    .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collectStringOption, [])
+    .action(async (files: string[], options: LevelFilterOptions & { bucket: string; sensitivity: string; field?: string; level: string; json?: boolean; stream?: boolean; maxBuckets: string; exclude: string[] }) => {
       try {
         const bucket = parseDurationMs(options.bucket);
         const sensitivity = Number(options.sensitivity);
@@ -22,8 +24,8 @@ export function registerServiceSpikesCommand(program: Command) {
         if (!["ERROR", "WARN", "INFO", "DEBUG", "UNKNOWN"].includes(level)) throw new Error("invalid --level");
         const matches = makeFilter(options);
         const rows = options.stream
-          ? await streamDetectServiceSpikes(files, bucket, sensitivity, options.field, level, Number(options.maxBuckets), matches)
-          : detectServiceSpikes((await readLogFiles(files)).entries.filter(matches), bucket, sensitivity, options.field, level);
+          ? await streamDetectServiceSpikes(files, bucket, sensitivity, options.field, level, Number(options.maxBuckets), matches, options.exclude)
+          : detectServiceSpikes((await readLogFiles(files, { exclude: options.exclude })).entries.filter(matches), bucket, sensitivity, options.field, level);
         if (options.json) console.log(JSON.stringify(rows, null, 2));
         else if (!rows.length) console.log("no per-service anomalies detected");
         else for (const row of rows) for (const spike of row.spikes)

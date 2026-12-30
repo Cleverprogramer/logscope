@@ -7,6 +7,7 @@ import { makeFilter, type LevelFilterOptions } from "../filter.js";
 import { entryCsv, entryJsonl, groupCsv, serviceCsv, streamEntryCsv, streamEntryJsonl, streamGroupCsv, streamServiceCsv } from "../csv.js";
 import { redactEntries } from "../redaction.js";
 import { streamEntries, streamSummary } from "../stream.js";
+import { collectStringOption } from "./option-collectors.js";
 
 export function registerExportCommand(program: Command) {
   program.command("export").description("Export filtered entries or summaries as CSV")
@@ -17,10 +18,11 @@ export function registerExportCommand(program: Command) {
     .option("--level <levels>").option("--where <query>", "structured filter expression")
     .option("--grep <pattern>").option("--after <when>").option("--before <when>")
     .option("--redact", "mask common credentials and email addresses in exported entries")
+    .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collectStringOption, [])
     .option("--stream", "stream entry CSV with bounded memory")
     .option("--max-groups <n>", "maximum approximate groups retained in stream mode", "100")
     .option("--max-services <n>", "maximum services retained in stream mode", "10000")
-    .action(async (files: string[], options: LevelFilterOptions & { kind: string; fields?: string; format: string; o?: string; redact?: boolean; stream?: boolean; maxGroups: string; maxServices: string }) => {
+    .action(async (files: string[], options: LevelFilterOptions & { kind: string; fields?: string; format: string; o?: string; redact?: boolean; stream?: boolean; maxGroups: string; maxServices: string; exclude: string[] }) => {
       try {
         if (!["entries", "groups", "services"].includes(options.kind)) throw new Error("invalid --kind");
         if (!["csv", "jsonl"].includes(options.format)) throw new Error("invalid --format; choose csv or jsonl");
@@ -31,25 +33,25 @@ export function registerExportCommand(program: Command) {
           let rows: AsyncIterable<string> | Iterable<string>;
           if (options.kind === "entries") {
             const fields = options.fields?.split(",").map(f => f.trim());
-            const source = streamEntries(files, { matches });
+            const source = streamEntries(files, { matches, exclude: options.exclude });
             rows = options.format === "jsonl" ? streamEntryJsonl(source, fields, options.redact)
               : streamEntryCsv(source, fields, options.redact);
           } else if (options.kind === "groups") {
             const maxGroups = Number(options.maxGroups);
             if (!Number.isSafeInteger(maxGroups) || maxGroups < 1) throw new Error("--max-groups must be a positive integer");
-            const summary = await streamSummary(files, { matches, groups: maxGroups });
+            const summary = await streamSummary(files, { matches, groups: maxGroups, exclude: options.exclude });
             rows = streamGroupCsv(summary.groups);
           } else {
             const maxServices = Number(options.maxServices);
             if (!Number.isSafeInteger(maxServices) || maxServices < 1) throw new Error("--max-services must be a positive integer");
-            const summary = await streamSummary(files, { matches, includeServices: true, maxServices });
+            const summary = await streamSummary(files, { matches, includeServices: true, maxServices, exclude: options.exclude });
             rows = streamServiceCsv(summary.services);
           }
           const output = options.o ? createWriteStream(options.o) : process.stdout;
           await pipeline(Readable.from(rows), output, { end: Boolean(options.o) });
           return;
         }
-        const selected = (await readLogFiles(files)).entries.filter(makeFilter(options));
+        const selected = (await readLogFiles(files, { exclude: options.exclude })).entries.filter(makeFilter(options));
         const entries = options.redact ? redactEntries(selected) : selected;
         const fields = options.fields?.split(",").map(f => f.trim());
         const rows = options.kind === "groups" ? groupCsv(entries) : options.kind === "services" ? serviceCsv(entries)

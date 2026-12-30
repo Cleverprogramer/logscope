@@ -31,7 +31,7 @@ function renderRow(label: string, stats: LatencyStats): string {
  */
 export async function latencyCommand(files: string[], options: LatencyOptions): Promise<void> {
   if (options.stream) {
-    const summary = await streamSummary(files, { matches: makeFilter(options) });
+    const summary = await streamSummary(files, { matches: makeFilter(options), exclude: options.exclude });
     console.log(chalk.bold.underline(`logscope latency — ${files.join(", ")}`));
     console.log(chalk.dim("approximate bounded-memory latency percentiles"));
     console.log(renderRow("overall", summary.durations));

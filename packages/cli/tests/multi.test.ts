@@ -115,4 +115,19 @@ describe("multi-file + globs", () => {
       await rm(dir, { recursive: true });
     }
   });
+
+  test("CLI end-to-end: streaming analysis honors --exclude", async () => {
+    const dir = await makeLogDir();
+    try {
+      const proc = Bun.spawnSync([
+        "bun", "run", "packages/cli/src/index.ts", "timeseries", join(dir, "*.log"),
+        "--interval", "1m", "--stream", "--exclude", "b.log", "--json",
+      ]);
+      expect(proc.exitCode).toBe(0);
+      const rows = JSON.parse(proc.stdout.toString()) as Array<{ lines: number }>;
+      expect(rows.reduce((total, row) => total + row.lines, 0)).toBe(2);
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  });
 });

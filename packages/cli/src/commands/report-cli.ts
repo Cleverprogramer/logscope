@@ -37,7 +37,7 @@ export async function reportCommand(
     const entries = result.entries.filter(makeFilter(options));
     let comparison: ReportComparison | undefined;
     if (options.compare) {
-      const before = (await readLogFiles([options.compare])).entries.filter(makeFilter(options));
+      const before = (await readLogFiles([options.compare], { exclude: options.exclude })).entries.filter(makeFilter(options));
       const summary = (items: typeof entries) => ({ lines: items.length, errors: items.filter(e => e.level === "ERROR").length,
         errorRate: items.length ? items.filter(e => e.level === "ERROR").length / items.length : null,
         p95Ms: performanceSummary(items).latency.p95 });

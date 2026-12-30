@@ -50,14 +50,14 @@ export function calculateLatencySloBurn(entries: LogEntry[], targetPercent: numb
 
 /** Two-pass bounded-memory latency SLO evaluation. */
 export async function streamLatencySloBurn(paths: string[], targetPercent: number, thresholdMs: number,
-  windowsMs: number[], matches?: (entry: LogEntry) => boolean): Promise<LatencySloWindow[]> {
+  windowsMs: number[], matches?: (entry: LogEntry) => boolean, exclude?: string | string[]): Promise<LatencySloWindow[]> {
   validateLatencySlo(targetPercent, thresholdMs, windowsMs);
   let end: number | null = null;
-  for await (const entry of streamEntries(paths, { matches }))
+  for await (const entry of streamEntries(paths, { matches, exclude }))
     if (entry.timestamp) end = Math.max(end ?? -Infinity, entry.timestamp.getTime());
   if (end === null) throw new Error("latency SLO burn rate needs timestamped entries");
   const counts = windowsMs.map(() => ({ total: 0, bad: 0, durations: new StreamingHistogram() }));
-  for await (const entry of streamEntries(paths, { matches })) {
+  for await (const entry of streamEntries(paths, { matches, exclude })) {
     if (!entry.timestamp) continue;
     const duration = extractStreamDurations(entry)[0];
     if (duration === undefined) continue;
@@ -102,17 +102,17 @@ export function calculateSloBurn(entries: LogEntry[], targetPercent: number, win
 
 /** Two-pass streaming equivalent of calculateSloBurn with O(window count) memory. */
 export async function streamSloBurn(paths: string[], targetPercent: number, windowsMs: number[],
-  matches?: (entry: LogEntry) => boolean): Promise<SloWindow[]> {
+  matches?: (entry: LogEntry) => boolean, exclude?: string | string[]): Promise<SloWindow[]> {
   if (!Number.isFinite(targetPercent) || targetPercent <= 0 || targetPercent >= 100)
     throw new Error("SLO target must be greater than 0 and less than 100");
   if (!windowsMs.length || windowsMs.some(ms => !Number.isFinite(ms) || ms <= 0))
     throw new Error("provide positive SLO windows");
   let end: number | null = null;
-  for await (const entry of streamEntries(paths, { matches }))
+  for await (const entry of streamEntries(paths, { matches, exclude }))
     if (entry.timestamp) end = Math.max(end ?? -Infinity, entry.timestamp.getTime());
   if (end === null) throw new Error("SLO burn rate needs timestamped entries");
   const counts = windowsMs.map(() => ({ total: 0, bad: 0 }));
-  for await (const entry of streamEntries(paths, { matches })) {
+  for await (const entry of streamEntries(paths, { matches, exclude })) {
     if (!entry.timestamp) continue;
     const time = entry.timestamp.getTime();
     for (let i = 0; i < windowsMs.length; i++) if (time >= end - windowsMs[i]! && time <= end) {
