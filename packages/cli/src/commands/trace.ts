@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import chalk from "chalk";
 import { readLogFiles } from "../reader.js";
-import { buildTraces, aggregateTraces, type TraceGroup } from "../analysis/trace.js";
+import { buildTraces, streamBuildTraces, aggregateTraces, type TraceGroup } from "../analysis/trace.js";
 import { renderWaterfall } from "../analysis/waterfall.js";
 import { formatDuration } from "../analysis/gaps.js";
 
@@ -19,6 +19,8 @@ export interface TraceOptions {
   waterfall?: boolean;
   json?: boolean;
   exclude?: string[];
+  stream?: boolean;
+  "max-traces"?: string;
 }
 
 function compilePattern(value: string, flag: string): RegExp {
@@ -45,11 +47,12 @@ export function renderTraces(groups: TraceGroup[], eventsPerTrace: number): stri
   const lines: string[] = [];
   for (const group of groups) {
     const span = group.durationMs !== null ? formatDuration(group.durationMs) : "no timestamps";
-    lines.push(`▶ ${group.id} — ${group.entries.length} events · ${span} · ${levelSummary(group)}`);
+    const totalEvents = group.totalEvents ?? group.entries.length;
+    lines.push(`▶ ${group.id} — ${totalEvents} events · ${span} · ${levelSummary(group)}`);
     for (const entry of group.entries.slice(0, eventsPerTrace)) {
       lines.push(`    ${clockOf(entry)} ${entry.level.padEnd(7)} ${entry.message}`);
     }
-    const hidden = group.entries.length - Math.min(eventsPerTrace, group.entries.length);
+    const hidden = totalEvents - Math.min(eventsPerTrace, group.entries.length);
     if (hidden > 0) lines.push(`    +${hidden} more event(s)`);
     lines.push("");
   }
@@ -73,7 +76,7 @@ export function renderTraceAggregate(groups: TraceGroup[], limit: number): strin
   for (const [i, group] of shown.entries()) {
     lines.push(
       `${String(i + 1).padStart(3)}. ${group.id.padEnd(idWidth)}  ` +
-        `${String(group.entries.length).padStart(4)} events · ` +
+      `${String(group.totalEvents ?? group.entries.length).padStart(4)} events · ` +
         `${fmt(group.durationMs)} · ${levelSummary(group)}`,
     );
   }
@@ -93,14 +96,16 @@ export async function traceCommand(files: string[], options: TraceOptions): Prom
   const limit = Math.max(1, Number.parseInt(options.limit ?? "20", 10) || 20);
   const eventsPerTrace = Math.max(1, Number.parseInt(options.events ?? "10", 10) || 10);
 
-  const result = await readLogFiles(files, { exclude: options.exclude });
-  const all = buildTraces(result.entries, { pattern, minEvents });
+  const all = options.stream
+    ? await streamBuildTraces(files, { pattern, minEvents }, Number(options["max-traces"] ?? 10_000), eventsPerTrace, undefined, options.exclude)
+    : buildTraces((await readLogFiles(files, { exclude: options.exclude })).entries, { pattern, minEvents });
 
   if (options.json) {
     console.log(
       JSON.stringify(
         all.map((group) => ({
           id: group.id,
+          totalEvents: group.totalEvents ?? group.entries.length,
           first: group.first ? group.first.toISOString() : null,
           last: group.last ? group.last.toISOString() : null,
           durationMs: group.durationMs,
@@ -162,6 +167,8 @@ export function registerTraceCommand(program: Command): void {
     .option("--min-events <n>", "drop traces with fewer events", "2")
     .option("--limit <n>", "max traces to print", "20")
     .option("--events <n>", "max entry lines shown per trace", "10")
+    .option("--stream", "retain only capped trace summaries and sample events")
+    .option("--max-traces <n>", "maximum distinct traces retained in stream mode", "10000")
     .option("--waterfall", "plot request event offsets on a time axis")
     .option("--aggregate", "rank requests by span instead of printing timelines")
     .option("--json", "output machine-readable JSON")

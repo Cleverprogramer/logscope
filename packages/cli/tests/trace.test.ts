@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildTraces, aggregateTraces, extractTraceId } from "../src/analysis/trace.js";
+import { buildTraces, streamBuildTraces, aggregateTraces, extractTraceId } from "../src/analysis/trace.js";
 import { renderTraceAggregate, renderTraces } from "../src/commands/trace.js";
 import type { LogEntry } from "../src/types.js";
 
@@ -114,6 +114,32 @@ describe("buildTraces", () => {
     expect(traces).toHaveLength(1);
     expect(traces[0]!.id).toBe("alpha");
   });
+});
+
+test("stream traces preserve totals and spans while retaining only a capped sample", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-trace-stream-"));
+  const file = join(dir, "events.jsonl");
+  const rows = [
+    { timestamp: "2025-01-01T00:00:00Z", level: "info", msg: "request_id=a start" },
+    { timestamp: "2025-01-01T00:00:01Z", level: "error", msg: "request_id=a failed" },
+    { timestamp: "2025-01-01T00:00:02Z", level: "warn", msg: "request_id=a retry" },
+    { timestamp: "2025-01-01T00:00:03Z", level: "info", msg: "request_id=a done" },
+    { timestamp: "2025-01-01T00:00:01Z", level: "info", msg: "request_id=b start" },
+    { timestamp: "2025-01-01T00:00:02Z", level: "info", msg: "request_id=b done" },
+  ].map(row => JSON.stringify(row)).join("\n");
+  try {
+    await writeFile(file, rows);
+    const traces = await streamBuildTraces([file], { minEvents: 2 }, 2, 2);
+    const a = traces.find(trace => trace.id === "a")!;
+    expect(a.totalEvents).toBe(4);
+    expect(a.entries).toHaveLength(2);
+    expect(a.durationMs).toBe(3_000);
+    expect(a.counts).toMatchObject({ INFO: 2, ERROR: 1, WARN: 1 });
+    await expect(streamBuildTraces([file], {}, 1, 2)).rejects.toThrow("trace cardinality");
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 
