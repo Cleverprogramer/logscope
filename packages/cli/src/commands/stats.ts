@@ -4,7 +4,7 @@ import { applyConfigDefaults, getConfig } from "../config.js";
 import { makeFilter, type LevelFilterOptions } from "../filter.js";
 import { formatGroups } from "../format.js";
 import { groupEntries, type LogGroup } from "../grouping/index.js";
-import { readLogFiles } from "../reader.js";
+import { readLogFiles } from "../reader.js";\nimport { streamSummary } from "../stream.js";
 import type { LogEntry, LogLevel } from "../types.js";
 
 export interface StatsOptions extends LevelFilterOptions {
@@ -12,7 +12,7 @@ export interface StatsOptions extends LevelFilterOptions {
   json?: boolean;
   /** Max groups to include in the report. */
   top?: string;
-  exclude?: string[];
+  exclude?: string[];\n  stream?: boolean;
 }
 
 export interface StatsReport {
@@ -34,6 +34,17 @@ export interface StatsReport {
  * breakdown, covered time range, and the most frequent message groups.
  * `--json` exports the same data for piping into other tools.
  */
+export async function computeStreamStats(files: string[], options: StatsOptions): Promise<StatsReport> {
+  const predicate = makeFilter(options);
+  const result = await streamSummary(files, { groups: Math.max(100, Number.parseInt(options.top ?? "10", 10) || 10), matches: predicate });
+  const top = Number.parseInt(options.top ?? "10", 10);
+  return { totalLines: result.totalLines, unparsedLines: result.unparsedLines, levels: result.levels,
+    timeRange: { first: result.first, last: result.last },
+    topGroups: result.groups.slice(0, Number.isNaN(top) ? 10 : Math.max(0, top)).map(group => ({
+      level: group.level, count: group.count, sample: group.sample, firstSeen: null, lastSeen: null,
+    })) };
+}
+
 export async function computeStats(files: string[], options: StatsOptions): Promise<StatsReport> {
   const result = await readLogFiles(files, { exclude: options.exclude });
   const matches = makeFilter({
@@ -93,7 +104,7 @@ export function summarizeStats(entries: LogEntry[], options: StatsOptions = {}):
 
 export async function statsCommand(files: string[], options: StatsOptions): Promise<void> {
   options = applyConfigDefaults(options, getConfig());
-  const report = await computeStats(files, options);
+  const report = options.stream ? await computeStreamStats(files, options) : await computeStats(files, options);
   if (options.json) {
     console.log(JSON.stringify(report, null, 2));
     return;
@@ -158,7 +169,7 @@ export function registerStatsCommand(program: Command): void {
     .option("--before <when>", 'window upper bound ("30s", "2h", ISO date)')
     .option("--top <n>", "max message groups to show", "10")
     .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collect, [])
-    .option("--json", "output machine-readable JSON")
+    .option("--stream", "analyze large files with bounded memory and approximate group counts")\n    .option("--json", "output machine-readable JSON")
     .action(async (files: string[], options: StatsOptions) => {
       try {
         await statsCommand(files, options);

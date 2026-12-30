@@ -45,3 +45,19 @@ test("scan reads gzip streams and reports corrupt input", async () => {
     await expect(scanLogs([file], 2)).rejects.toThrow();
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("stream summary supplies stats, latency and per-service metrics", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-summary-"));
+  const file = join(dir, "events.jsonl");
+  try {
+    await writeFile(file, '{"time":"2026-01-01T00:00:00Z","level":"INFO","message":"done 10ms","service":{"name":"api"}}\\n{"time":"2026-01-01T00:00:01Z","level":"ERROR","message":"done 20ms","service":{"name":"api"}}\\n');
+    const summary = await (await import("../src/stream.js")).streamSummary([file], { includeServices: true });
+    expect(summary.totalLines).toBe(2);
+    expect(summary.durations.count).toBe(2);
+    expect(summary.services).toEqual([{ service: "api", lines: 2, errors: 1, errorRate: 0.5,
+      latency: { count: 2, p50: expect.any(Number), p95: expect.any(Number), p99: expect.any(Number), max: 20 } }]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

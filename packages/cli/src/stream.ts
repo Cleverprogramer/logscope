@@ -1,7 +1,7 @@
 import { parseLog, isContinuation } from "./parser/index.js";
 import { unknownEntry } from "./parser/plain.js";
 import { messageSignature } from "./grouping/index.js";
-import type { LogEntry, LogLevel } from "./types.js";
+import type { LogEntry, LogLevel } from "./types.js";\nimport { fieldAt } from "./analysis/fields.js";
 
 /** Split UTF-8 input without retaining an arbitrarily long physical line. */
 export async function* streamLines(chunks: AsyncIterable<Uint8Array>, maxChars = 65536): AsyncGenerator<string> {
@@ -117,4 +117,114 @@ export async function scanLogs(paths: string[], capacity: number, formatTemplate
   }
   return { lines, entries, unparsed, levels, first: first === null ? null : new Date(first).toISOString(),
     last: last === null ? null : new Date(last).toISOString(), groups: groups.rows() };
+}
+
+export interface StreamOptions {
+  groups?: number;
+  formatTemplate?: string;
+  matches?: (entry: LogEntry) => boolean;\n  includeServices?: boolean;\n  serviceField?: string;
+}
+
+export interface StreamSummary {
+  totalLines: number;
+  unparsedLines: number;
+  levels: Record<LogLevel, number>;
+  first: string | null;
+  last: string | null;
+  groups: Array<{ level: LogLevel; sample: string; count: number; error: number }>;
+  durations: { count: number; p50: number | null; p95: number | null; p99: number | null; max: number | null };
+  services: Array<{ service: string; lines: number; errors: number; errorRate: number | null;
+    latency: { count: number; p50: number | null; p95: number | null; p99: number | null; max: number | null } }>;
+}
+
+class LogHistogram {
+  private bins = new Map<number, number>();
+  private samples = 0;
+  private maximum = 0;
+  private readonly ratio = Math.log(1.01);
+  add(value: number) {
+    if (!Number.isFinite(value) || value < 0) return;
+    const bin = value === 0 ? -1 : Math.floor(Math.log(value) / this.ratio);
+    this.bins.set(bin, (this.bins.get(bin) ?? 0) + 1);
+    this.samples++;
+    this.maximum = Math.max(this.maximum, value);
+  }
+  percentile(p: number): number | null {
+    if (!this.samples) return null;
+    const wanted = Math.max(1, Math.ceil(this.samples * p / 100));
+    let seen = 0;
+    for (const [bin, count] of [...this.bins].sort((a, b) => a[0] - b[0])) {
+      seen += count;
+      if (seen >= wanted) return bin < 0 ? 0 : Math.exp((bin + 1) * this.ratio);
+    }
+    return this.maximum;
+  }
+  summary() {
+    return { count: this.samples, p50: this.percentile(50), p95: this.percentile(95),
+      p99: this.percentile(99), max: this.samples ? this.maximum : null };
+  }
+}
+
+/** Streaming counts, message groups, and approximate latency percentiles. */
+export async function streamSummary(paths: string[], options: StreamOptions = {}): Promise<StreamSummary> {
+  const capacity = options.groups ?? 100;
+  const groups = new BoundedGroups(capacity);
+  const levels: Record<LogLevel, number> = { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, UNKNOWN: 0 };
+  const histogram = new LogHistogram();\n  const serviceRows = new Map<string, { lines: number; errors: number; latency: LogHistogram }>();
+  const matches = options.matches ?? (() => true);
+  let totalLines = 0, unparsedLines = 0, first: number | null = null, last: number | null = null;
+  if (paths.filter(path => path === "-").length > 1) throw new Error("stdin may only be read once");
+  for (const path of paths) {
+    let line = 0, previousParsed = false;
+    for await (const raw of streamLines(fileChunks(path))) {
+      totalLines++;
+      const entry = parseLog(raw, { startLine: line, formatTemplate: options.formatTemplate }).entries[0] ?? unknownEntry(raw, line);
+      line++;
+      if (entry.unparsed && previousParsed && isContinuation(raw)) continue;
+      previousParsed = !entry.unparsed;
+      if (!matches(entry)) continue;
+      levels[entry.level]++;
+      if (entry.unparsed) unparsedLines++;
+      if (entry.timestamp) {
+        const time = entry.timestamp.getTime();
+        first = Math.min(first ?? time, time);
+        last = Math.max(last ?? time, time);
+      }
+      const durations = extractStreamDurations(entry);
+      for (const duration of durations) histogram.add(duration);
+      if (options.includeServices) {
+        const path = options.serviceField;
+        const candidate = path ? fieldAt(entry.metadata, path) :
+          fieldAt(entry.metadata, "service.name") ?? fieldAt(entry.metadata, "service") ??
+          fieldAt(entry.metadata, "app") ?? fieldAt(entry.metadata, "application");
+        const service = typeof candidate === "string" && candidate.trim() ? candidate.trim() : "unknown";
+        let row = serviceRows.get(service);
+        if (!row) { row = { lines: 0, errors: 0, latency: new LogHistogram() }; serviceRows.set(service, row); }
+        row.lines++;
+        if (entry.level === "ERROR") row.errors++;
+        for (const duration of durations) row.latency.add(duration);
+      }
+      groups.add(entry);
+    }
+  }
+  return {
+    totalLines: Object.values(levels).reduce((sum, count) => sum + count, 0), unparsedLines, levels,
+    first: first === null ? null : new Date(first).toISOString(),
+    last: last === null ? null : new Date(last).toISOString(),
+    groups: groups.rows(), durations: histogram.summary(),
+    services: [...serviceRows].map(([service, row]) => ({ service, lines: row.lines, errors: row.errors,
+      errorRate: row.lines ? row.errors / row.lines : null, latency: row.latency.summary() }))
+      .sort((a, b) => b.lines - a.lines || a.service.localeCompare(b.service)),
+  };
+}
+
+function extractStreamDurations(entry: LogEntry): number[] {
+  const found: number[] = [];
+  const pattern = /(\d+(?:\.\d+)?)\s*(ms|s|µs|us)\b/gi;
+  for (const match of entry.message.matchAll(pattern)) {
+    const unit = match[2]!.toLowerCase();
+    const scale = unit === "s" ? 1000 : unit === "ms" ? 1 : 0.001;
+    found.push(Number(match[1]) * scale);
+  }
+  return found;
 }
