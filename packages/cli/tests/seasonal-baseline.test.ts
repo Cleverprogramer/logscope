@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareSeasonalBaseline } from "../src/analysis/baseline.js";
+import { compareSeasonalBaseline, streamCompareBaseline, streamCompareSeasonalBaseline } from "../src/analysis/baseline.js";
 import type { LogEntry } from "../src/types.js";
 
 const at = (time: string, level: LogEntry["level"]): LogEntry => ({ line: 0, raw: "", message: "", level,
@@ -17,4 +17,19 @@ test("seasonal baseline matches the same time window on prior days", () => {
 
 test("seasonal baseline validates lookback", () => {
   expect(() => compareSeasonalBaseline([], 1000, 0)).toThrow("between 1 and 90");
+});
+
+test("streaming adjacent and seasonal baselines preserve bounded summaries", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-baseline-stream-"));
+  const file = join(dir, "events.log");
+  try {
+    await writeFile(file, "2025-01-06T11:30:00Z INFO old 10ms\n2025-01-07T11:45:00Z ERROR old 20ms\n2025-01-08T11:40:00Z INFO new 30ms\n2025-01-08T11:55:00Z ERROR new 40ms\n");
+    const adjacent = await streamCompareBaseline([file], 86_400_000);
+    expect(adjacent).toMatchObject({ baseline: { lines: 1 }, current: { lines: 2 }, groupsApproximate: true });
+    const seasonal = await streamCompareSeasonalBaseline([file], 3_600_000, 2);
+    expect(seasonal).toMatchObject({ current: { lines: 2 }, reference: { populatedPeriods: 2, averageLines: 1 } });
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

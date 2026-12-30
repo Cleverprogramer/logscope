@@ -4,8 +4,9 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { readLogFiles } from "../reader.js";
 import { makeFilter, type LevelFilterOptions } from "../filter.js";
-import { entryCsv, groupCsv, serviceCsv } from "../csv.js";
+import { entryCsv, groupCsv, serviceCsv, streamEntryCsv } from "../csv.js";
 import { redactEntries } from "../redaction.js";
+import { streamEntries } from "../stream.js";
 
 export function registerExportCommand(program: Command) {
   program.command("export").description("Export filtered entries or summaries as CSV")
@@ -15,10 +16,19 @@ export function registerExportCommand(program: Command) {
     .option("--level <levels>").option("--where <query>", "structured filter expression")
     .option("--grep <pattern>").option("--after <when>").option("--before <when>")
     .option("--redact", "mask common credentials and email addresses in exported entries")
-    .action(async (files: string[], options: LevelFilterOptions & { kind: string; fields?: string; o?: string; redact?: boolean }) => {
+    .option("--stream", "stream entry CSV with bounded memory")
+    .action(async (files: string[], options: LevelFilterOptions & { kind: string; fields?: string; o?: string; redact?: boolean; stream?: boolean }) => {
       try {
         if (!["entries", "groups", "services"].includes(options.kind)) throw new Error("invalid --kind");
         if (options.fields && options.kind !== "entries") throw new Error("--fields requires --kind entries");
+        if (options.stream && options.kind !== "entries") throw new Error("--stream currently requires --kind entries");
+        if (options.stream) {
+          const rows = streamEntryCsv(streamEntries(files, { matches: makeFilter(options) }),
+            options.fields?.split(",").map(f => f.trim()), options.redact);
+          const output = options.o ? createWriteStream(options.o) : process.stdout;
+          await pipeline(Readable.from(rows), output, { end: Boolean(options.o) });
+          return;
+        }
         const selected = (await readLogFiles(files)).entries.filter(makeFilter(options));
         const entries = options.redact ? redactEntries(selected) : selected;
         const rows = options.kind === "groups" ? groupCsv(entries) : options.kind === "services" ? serviceCsv(entries)

@@ -2,6 +2,7 @@ import type { LogEntry } from "./types.js";
 import { fieldAt } from "./analysis/fields.js";
 import { groupEntries } from "./grouping/index.js";
 import { serviceSummaries } from "./analysis/performance.js";
+import { redactEntries } from "./redaction.js";
 
 export function csvCell(value: unknown): string {
   const text = value === null || value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
@@ -30,6 +31,25 @@ export function entryCsv(entries: LogEntry[], fields: string[] = DEFAULT_FIELDS)
     }
   }
   return rows();
+}
+
+/** Stream entry rows to CSV without retaining the input log in memory. */
+export async function* streamEntryCsv(entries: AsyncIterable<LogEntry>, fields: string[] = DEFAULT_FIELDS,
+  redact = false): AsyncGenerator<string> {
+  const valid = new Set(["timestamp", "level", "source", "line", "message", "raw", "metadata"]);
+  if (!fields.length || fields.some(f => !valid.has(f) && !(f.startsWith("metadata.") && f.length > 9)))
+    throw new Error("invalid CSV fields; use entry fields or metadata.<path>");
+  yield* csvRows([fields]);
+  for await (const original of entries) {
+    const entry = redact ? redactEntries([original])[0]! : original;
+    const row = fields.map(field => {
+      if (field === "timestamp") return entry.timestamp?.toISOString();
+      if (field === "line") return entry.line + 1;
+      if (field.startsWith("metadata.")) return fieldAt(entry.metadata, field.slice(9));
+      return entry[field as keyof LogEntry];
+    });
+    yield* csvRows([row]);
+  }
 }
 
 export function* groupCsv(entries: LogEntry[]): Generator<string> {

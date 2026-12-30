@@ -3,6 +3,32 @@ import { unknownEntry } from "./parser/plain.js";
 import { messageSignature } from "./grouping/index.js";
 import type { LogEntry, LogLevel } from "./types.js";
 import { fieldAt } from "./analysis/fields.js";
+import { expandPaths, excludePaths } from "./reader.js";
+
+export interface StreamEntriesOptions {
+  formatTemplate?: string;
+  matches?: (entry: LogEntry) => boolean;
+  exclude?: string | string[];
+}
+
+/** Iterate parsed entries without retaining the input file in memory. */
+export async function* streamEntries(paths: string[], options: StreamEntriesOptions = {}): AsyncGenerator<LogEntry> {
+  const expanded: string[] = [];
+  for (const path of paths) expanded.push(...await expandPaths(path));
+  const selected = excludePaths(expanded, options.exclude);
+  if (selected.filter(path => path === "-").length > 1) throw new Error("stdin may only be read once");
+  for (const path of selected) {
+    let line = 0, previousParsed = false;
+    for await (const raw of streamLines(fileChunks(path))) {
+      const entry = parseLog(raw, { startLine: line, formatTemplate: options.formatTemplate }).entries[0] ?? unknownEntry(raw, line);
+      line++;
+      if (entry.unparsed && previousParsed && isContinuation(raw)) continue;
+      previousParsed = !entry.unparsed;
+      const sourced = { ...entry, source: path };
+      if (!options.matches || options.matches(sourced)) yield sourced;
+    }
+  }
+}
 
 /** Split UTF-8 input without retaining an arbitrarily long physical line. */
 export async function* streamLines(chunks: AsyncIterable<Uint8Array>, maxChars = 65536): AsyncGenerator<string> {
@@ -132,6 +158,7 @@ export interface StreamOptions {
   includeServices?: boolean;
   serviceField?: string;
   serviceMap?: Record<string, string>;
+  exclude?: string | string[];
 }
 
 export interface StreamSummary {
@@ -146,7 +173,7 @@ export interface StreamSummary {
     latency: { count: number; p50: number | null; p95: number | null; p99: number | null; max: number | null } }>;
 }
 
-class LogHistogram {
+export class StreamingHistogram {
   private bins = new Map<number, number>();
   private samples = 0;
   private maximum = 0;
@@ -176,15 +203,18 @@ class LogHistogram {
 
 /** Streaming counts, message groups, and approximate latency percentiles. */
 export async function streamSummary(paths: string[], options: StreamOptions = {}): Promise<StreamSummary> {
+  const expanded: string[] = [];
+  for (const path of paths) expanded.push(...await expandPaths(path));
+  const selected = excludePaths(expanded, options.exclude);
   const capacity = options.groups ?? 100;
   const groups = new BoundedGroups(capacity);
   const levels: Record<LogLevel, number> = { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, UNKNOWN: 0 };
-  const histogram = new LogHistogram();
-  const serviceRows = new Map<string, { lines: number; errors: number; latency: LogHistogram }>();
+  const histogram = new StreamingHistogram();
+  const serviceRows = new Map<string, { lines: number; errors: number; latency: StreamingHistogram }>();
   const matches = options.matches ?? (() => true);
   let totalLines = 0, unparsedLines = 0, first: number | null = null, last: number | null = null;
-  if (paths.filter(path => path === "-").length > 1) throw new Error("stdin may only be read once");
-  for (const path of paths) {
+  if (selected.filter(path => path === "-").length > 1) throw new Error("stdin may only be read once");
+  for (const path of selected) {
     let line = 0, previousParsed = false;
     for await (const raw of streamLines(fileChunks(path))) {
       totalLines++;
@@ -210,7 +240,7 @@ export async function streamSummary(paths: string[], options: StreamOptions = {}
         const source = typeof candidate === "string" && candidate.trim() ? candidate.trim() : "unknown";
         const service = options.serviceMap?.[source] ?? source;
         let row = serviceRows.get(service);
-        if (!row) { row = { lines: 0, errors: 0, latency: new LogHistogram() }; serviceRows.set(service, row); }
+        if (!row) { row = { lines: 0, errors: 0, latency: new StreamingHistogram() }; serviceRows.set(service, row); }
         row.lines++;
         if (entry.level === "ERROR") row.errors++;
         for (const duration of durations) row.latency.add(duration);
@@ -229,7 +259,11 @@ export async function streamSummary(paths: string[], options: StreamOptions = {}
   };
 }
 
-function extractStreamDurations(entry: LogEntry): number[] {
+export function extractStreamDurations(entry: LogEntry): number[] {
+  for (const key of ["duration_ms", "durationMs", "latency_ms", "latencyMs"]) {
+    const value = fieldAt(entry.metadata, key);
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) return [value];
+  }
   const found: number[] = [];
   const pattern = /(\d+(?:\.\d+)?)\s*(ms|s|µs|us)\b/gi;
   for (const match of entry.message.matchAll(pattern)) {

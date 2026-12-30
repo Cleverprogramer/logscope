@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import chalk from "chalk";
+import { readFile } from "node:fs/promises";
 import React from "react";
 import { render } from "ink";
 import { readAnnotations } from "../annotations.js";
@@ -14,6 +15,7 @@ import { getTheme, type DashboardTheme } from "../dashboard/themes.js";
 import { getConfig } from "../config.js";
 import { setAsciiMode } from "../symbols.js";
 import { resolvePanels } from "../dashboard/layout.js";
+import { LiveAlertRuleEvaluator, validateAlertRules, type AlertResult } from "../analysis/alert-rules.js";
 
 export interface DashboardOptions {
   level?: string;
@@ -27,6 +29,7 @@ export interface DashboardOptions {
   speed?: string;
   panels?: string;
   annotations?: string;
+  rules?: string;
 }
 
 const LEVEL_ALIASES = ["error", "warn", "warning", "info", "debug", "unknown"];
@@ -44,10 +47,12 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
   }));
   const file = paths.join(", ");
   const activeFilters: string[] = [];
+  if (options.rules && options.replay) throw new Error("--rules is only supported in live dashboard mode");
   const config = getConfig();
   setAsciiMode(options.ascii);
   const theme: DashboardTheme = getTheme(options.theme ?? config.theme, config.colors);
   const panels = resolvePanels(options.panels !== undefined ? options.panels.split(",").map(p => p.trim()).filter(Boolean) : config.dashboard?.panels);
+  if (options.rules && !panels.includes("alerts")) panels.push("alerts");
   activeFilters.push(`theme=${theme.name}`);
   const levelsWanted = options.level
     ? new Set(
@@ -65,6 +70,7 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
     }
   }
   if (options.since) activeFilters.push(`since=${options.since}`);
+  if (options.rules) activeFilters.push(`rules=${options.rules}`);
 
   const grepRegex = options.grep ? new RegExp(options.grep, "i") : null;
   const sinceCutoff = options.since ? parseSince(options.since) : null;
@@ -78,9 +84,18 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
 
   // Retain a partial final line for the follower to complete after the snapshot.
   const offsets = contents.map(bytes => options.replay ? bytes.length : bytes.lastIndexOf(10) + 1);
-  let entries = contents.flatMap((bytes, i) => parseLog(bytes.subarray(0, offsets[i]).toString("utf8")).entries
-    .map(entry => ({ ...entry, source: paths[i]! })).filter(matches));
+  const allEntries = contents.flatMap((bytes, i) => parseLog(bytes.subarray(0, offsets[i]).toString("utf8")).entries
+    .map(entry => ({ ...entry, source: paths[i]! })));
+  let entries = allEntries.filter(matches);
   if (paths.length > 1) entries.sort((a, b) => (a.timestamp?.getTime() ?? Infinity) - (b.timestamp?.getTime() ?? Infinity) || 0);
+
+  let alertEvaluator: LiveAlertRuleEvaluator | null = null;
+  let alertResults: AlertResult[] = [];
+  if (options.rules) {
+    const rules = validateAlertRules(JSON.parse(await readFile(options.rules, "utf8")));
+    alertEvaluator = new LiveAlertRuleEvaluator(rules);
+    for (const entry of allEntries) alertResults = alertEvaluator.push(entry);
+  }
 
   if (options.annotations && !options.replay) throw new Error("--annotations requires --replay");
   if (options.replay) {
@@ -93,7 +108,7 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
   }
 
   const instance = render(
-    <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} />,
+    <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} alertResults={alertResults} />,
     { exitOnCtrlC: true },
   );
 
@@ -107,10 +122,10 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
       })) {
         if (text === "__TRUNCATED__") continue;
         const entry = { ...parseArrivedLine(text, line), source: path };
-        if (!matches(entry)) continue;
-        entries = [...entries, entry];
+        if (alertEvaluator) alertResults = alertEvaluator.push(entry);
+        if (matches(entry)) entries = [...entries, entry];
         instance.rerender(
-          <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} />
+          <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} alertResults={alertResults} />
         );
       }
     } catch (error) {
@@ -142,10 +157,11 @@ export function registerDashboardCommand(program: Command): void {
     .option("--since <when>", 'only include entries after this time ("30s", "2h", ISO date)')
     .option("--grep <pattern>", "filter by text/regex match")
     .option("--theme <name>", "color theme: default, dracula, solarized, monokai, nord")
-    .option("--panels <names>", "comma-separated dashboard panels: stats,rate,services,groups,entries")
+    .option("--panels <names>", "comma-separated dashboard panels: stats,rate,services,alerts,groups,entries")
     .option("--ascii", "use ASCII-only symbols")
     .option("--icons", "prefix levels with semantic icons")
     .option("--annotations <file>", "show annotations during replay")
+    .option("--rules <file>", "show live rolling status for JSON alert rules")
     .option("--replay", "replay historical entries in the dashboard")
     .option("--speed <n>", "replay speed multiplier", "1")
     .option("--banner", "show a static startup branding banner")

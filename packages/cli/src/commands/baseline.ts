@@ -1,19 +1,25 @@
 import type { Command } from "commander";
 import { readLogFiles } from "../reader.js";
 import { parseDurationMs } from "../filter.js";
-import { compareBaseline, compareSeasonalBaseline } from "../analysis/baseline.js";
+import { compareBaseline, compareSeasonalBaseline, streamCompareBaseline, streamCompareSeasonalBaseline } from "../analysis/baseline.js";
+import { makeFilter, type LevelFilterOptions } from "../filter.js";
 
 export function registerBaselineCommand(program: Command) {
   program.command("baseline").description("Compare the latest log window with the preceding equal window")
     .argument("<files...>").option("--window <duration>", "window size, such as 30m", "1h")
     .option("--same-time <days>", "compare with matching UTC time windows from prior days")
-    .option("--json", "print JSON").action(async (files: string[], options: { window: string; sameTime?: string; json?: boolean }) => {
+    .option("--stream", "scan timestamp windows with bounded memory")
+    .option("--level <levels>").option("--where <query>").option("--grep <pattern>").option("--after <when>").option("--before <when>")
+    .option("--json", "print JSON").action(async (files: string[], options: LevelFilterOptions & { window: string; sameTime?: string; stream?: boolean; json?: boolean }) => {
       try {
         const ms = parseDurationMs(options.window);
         if (!ms) throw new Error("invalid --window duration");
-        const entries = (await readLogFiles(files)).entries;
+        const matches = makeFilter(options);
+        const entries = options.stream ? [] : (await readLogFiles(files)).entries.filter(matches);
         if (options.sameTime) {
-          const result = compareSeasonalBaseline(entries, ms, Number(options.sameTime));
+          const result = options.stream
+            ? await streamCompareSeasonalBaseline(files, ms, Number(options.sameTime), matches)
+            : compareSeasonalBaseline(entries, ms, Number(options.sameTime));
           if (!result) throw new Error("no timestamped entries");
           if (options.json) { console.log(JSON.stringify(result, null, 2)); return; }
           console.log(`time-aware baseline · latest ${options.window} · ${options.sameTime} prior matching day(s)`);
@@ -21,7 +27,7 @@ export function registerBaselineCommand(program: Command) {
           console.log(`reference: ${result.reference.averageLines.toFixed(1)} avg lines · ${result.reference.averageErrors.toFixed(1)} avg errors · populated periods ${result.reference.populatedPeriods}/${result.reference.periods}`);
           return;
         }
-        const result = compareBaseline(entries, ms);
+        const result = options.stream ? await streamCompareBaseline(files, ms, matches) : compareBaseline(entries, ms);
         if (!result) throw new Error("no timestamped entries");
         if (options.json) console.log(JSON.stringify(result, null, 2));
         else {
