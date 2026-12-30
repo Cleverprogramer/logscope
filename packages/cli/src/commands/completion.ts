@@ -13,6 +13,7 @@ export const COMPLETION_SUBCOMMANDS = [
   "brief",
   "trace",
   "metrics",
+  "timeseries",
   "latency",
   "advise",
   "explain",
