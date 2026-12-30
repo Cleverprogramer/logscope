@@ -5,10 +5,29 @@ import { createSnapshot, loadSnapshot, type SnapshotFilters } from "../snapshot.
 import { renderBrief, renderBriefMarkdown } from "./brief.js";
 import { collectStringOption } from "./option-collectors.js";
 import { compareSnapshots } from "../analysis/investigation.js";
+import React from "react";
+import { render } from "ink";
+import { ReplayDashboard } from "../dashboard/replay.js";
+import { getTheme } from "../dashboard/themes.js";
 
 export function registerSnapshotCommand(program: Command): void {
   const command = program.command("snapshot").description("Capture and reopen incident investigations");
   const fail = (error: unknown) => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; };
+  command.command("open <path>").description("Replay captured entries in the dashboard")
+    .option("--speed <n>", "playback speed multiplier", "1").option("--bookmarks-file <path>")
+    .action(async (path: string, options: { speed: string; bookmarksFile?: string }) => {
+      try {
+        const speed = Number(options.speed);
+        if (!Number.isFinite(speed) || speed <= 0 || speed > 64) throw new Error("--speed must be between 0 and 64");
+        const snapshot = await loadSnapshot(path);
+        const config = getConfig();
+        const instance = render(React.createElement(ReplayDashboard, {
+          file: snapshot.name, entries: snapshot.entries, activeFilters: ["snapshot"],
+          theme: getTheme(config.theme, config.colors), speed, bookmarksFile: options.bookmarksFile,
+        }), { exitOnCtrlC: true });
+        await instance.waitUntilExit();
+      } catch (error) { fail(error); }
+    });
   command.command("compare <before> <after>").option("--json", "output comparison as JSON")
     .action(async (before: string, after: string, options: { json?: boolean }) => {
       try {

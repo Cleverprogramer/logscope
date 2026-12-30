@@ -3,12 +3,15 @@ import chalk from "chalk";
 import { painter } from "../color.js";
 import { readLogFiles } from "../reader.js";
 import { makeFilter, type LevelFilterOptions } from "../filter.js";
-import { streamSummary } from "../stream.js";
+import { streamEntries, streamSummary } from "../stream.js";
 import { extractDurations, extractRoute, summarize, type LatencyStats } from "../analysis/latency.js";
+import { latencyHistogram } from "../analysis/exploration.js";
 
 export interface LatencyOptions extends LevelFilterOptions {
   exclude?: string[];
   stream?: boolean;
+  histogram?: string;
+  json?: boolean;
 }
 
 interface RouteBucket {
@@ -30,6 +33,17 @@ function renderRow(label: string, stats: LatencyStats): string {
  * report percentiles overall and per route.
  */
 export async function latencyCommand(files: string[], options: LatencyOptions): Promise<void> {
+  if (options.histogram !== undefined) {
+    const bounds = options.histogram.split(",").map(v => v.trim() ? Number(v) : NaN);
+    const rows = await latencyHistogram(streamEntries(files, { matches: makeFilter(options), exclude: options.exclude }), bounds);
+    if (options.json) console.log(JSON.stringify(rows, null, 2));
+    else {
+      console.log("upper bound ms\tcount");
+      for (const row of rows) console.log(`${row.upperMs ?? "overflow"}\t${row.count}`);
+    }
+    return;
+  }
+  if (options.json) throw new Error("--json requires --histogram");
   if (options.stream) {
     const summary = await streamSummary(files, { matches: makeFilter(options), exclude: options.exclude });
     console.log(chalk.bold.underline(`logscope latency — ${files.join(", ")}`));
@@ -80,6 +94,8 @@ export function registerLatencyCommand(program: Command): void {
     .description("Extract durations from messages and compute p50/p95/p99")
     .argument("<files...>", 'log file paths or glob patterns; "-" for stdin')
     .option("--stream", "analyze large files with approximate bounded-memory percentiles")
+    .option("--histogram <bounds>", "inclusive millisecond bounds, comma-separated")
+    .option("--json", "output histogram as JSON")
     .option("--level <levels>", 'filter by level(s), e.g. "warn,error"')
     .option("--where <query>", "structured filter expression")
     .option("--grep <pattern>", "filter by text/regex match")
