@@ -79,6 +79,7 @@ export function registerReadCommand(program: Command): void {
     .description("Parse log file(s) — paths, globs or \"-\" for stdin")
     .argument("<files...>", "log file paths or glob patterns; \"-\" for stdin")
     .option("--level <levels>", 'filter by level(s), e.g. "error" or "error,warn"')
+    .option("--where <query>", "structured filter expression")
     .option("--grep <pattern>", "filter by text/regex match on message")
     .option(
       "--since <when>",

@@ -6,6 +6,7 @@ export function registerScanCommand(program: Command) {
   program.command("scan").description("Summarize large logs using bounded memory")
     .argument("<files...>").option("--groups <n>", "maximum tracked message groups", "100")
     .option("--format <template>", "custom line format").option("--level <levels>")
+    .option("--where <query>", "structured filter expression")
     .option("--grep <pattern>").option("--after <when>").option("--before <when>")
     .option("--exclude <glob>", "exclude input paths, repeat or comma separate", collect, [])
     .option("--json")

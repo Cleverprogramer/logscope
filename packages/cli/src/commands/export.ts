@@ -11,7 +11,8 @@ export function registerExportCommand(program: Command) {
     .argument("<files...>").option("--kind <kind>", "entries, groups or services", "entries")
     .option("--fields <names>", "comma separated entry fields, including metadata.path")
     .option("-o <path>", "write to a file instead of stdout")
-    .option("--level <levels>").option("--grep <pattern>").option("--after <when>").option("--before <when>")
+    .option("--level <levels>").option("--where <query>", "structured filter expression")
+    .option("--grep <pattern>").option("--after <when>").option("--before <when>")
     .action(async (files: string[], options: LevelFilterOptions & { kind: string; fields?: string; o?: string }) => {
       try {
         if (!["entries", "groups", "services"].includes(options.kind)) throw new Error("invalid --kind");

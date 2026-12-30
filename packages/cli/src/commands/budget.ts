@@ -8,7 +8,8 @@ export function registerBudgetCommand(program: Command) {
     .argument("<files...>").option("--p95-ms <n>", "maximum p95 latency in milliseconds")
     .option("--error-percent <n>", "maximum error percentage")
     .option("--min-samples <n>", "minimum samples per metric", "1")
-    .option("--level <levels>").option("--grep <pattern>").option("--after <when>").option("--before <when>")
+    .option("--level <levels>").option("--where <query>", "structured filter expression")
+    .option("--grep <pattern>").option("--after <when>").option("--before <when>")
     .option("--json").action(async (files: string[], options: LevelFilterOptions & {
       p95Ms?: string; errorPercent?: string; minSamples: string; json?: boolean;
     }) => {

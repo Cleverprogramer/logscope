@@ -7,7 +7,8 @@ import { serviceSummaries } from "../analysis/performance.js";
 export function registerServicesCommand(program: Command) {
   program.command("services").description("Compare traffic, latency and errors by service")
     .argument("<files...>").option("--field <path>", "metadata field containing the service name")
-    .option("--level <levels>").option("--grep <pattern>").option("--after <when>").option("--before <when>")
+    .option("--level <levels>").option("--where <query>", "structured filter expression")
+    .option("--grep <pattern>").option("--after <when>").option("--before <when>")
     .option("--json").action(async (files: string[], options: LevelFilterOptions & { field?: string; json?: boolean; stream?: boolean }) => {
       try {
         const rows = options.stream
