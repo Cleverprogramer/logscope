@@ -10,6 +10,6 @@ test("diagnostics identify formats and keep bounded unparsed samples", () => {
   ];
   const target = diagnoseEntries(entries, 1);
   expect(target.map(f => [f.source, f.format, f.unparsed, f.samples.length])).toEqual([
-    ["json.log", "plain", 1, 1], ["app.log", "plain", 0, 0],
+    ["json.log", "json", 1, 1], ["app.log", "plain", 0, 0],
   ]);
 });
