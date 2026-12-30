@@ -253,6 +253,7 @@ removed, or changed between two snapshots.
 ```bash
 logscope dashboard app.log --theme dracula --icons --banner
 logscope dashboard app.log --level error --grep 'payment'
+logscope dashboard 'logs/*.log' --exclude '*debug*' --max-entries 5000
 ```
 
 The dashboard shows summary boxes, a rate sparkline, ranked groups, and (when
@@ -283,6 +284,9 @@ logscope dashboard app.log --icons       # severity symbols beside levels
 
 `--banner` prints a compact startup banner. Dashboard panels can be hidden or
 reordered through `.logscoperc` (see configuration below).
+`--max-entries` defaults to 10,000 and keeps only the newest matching entries
+in dashboard state. Panel totals and rates use that retained window. Dashboard
+inputs also support repeated or comma-separated `--exclude` patterns.
 
 ## Investigation workflows
 
