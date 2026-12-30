@@ -43,7 +43,7 @@ async function writePresets(path: string, presets: Presets) {
 
 export async function getPreset(path: string, name: string) {
   validateName(name);
-  const presets = await readPresets(path);
+  const presets = await readPresets(path, true);
   if (Object.hasOwn(presets, name)) return presets[name]!;
   if (Object.hasOwn(BUILTIN_PRESETS, name)) return BUILTIN_PRESETS[name]!;
   throw new Error("unknown parser preset: " + name);
