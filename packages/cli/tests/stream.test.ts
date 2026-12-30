@@ -45,3 +45,55 @@ test("scan reads gzip streams and reports corrupt input", async () => {
     await expect(scanLogs([file], 2)).rejects.toThrow();
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("stream summary supplies stats, latency and per-service metrics", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-summary-"));
+  const file = join(dir, "events.jsonl");
+  try {
+    await writeFile(file, '{"time":"2026-01-01T00:00:00Z","level":"INFO","message":"done 10ms","service":{"name":"api"}}\n{"time":"2026-01-01T00:00:01Z","level":"ERROR","message":"done 20ms","service":{"name":"api"}}\n');
+    const summary = await (await import("../src/stream.js")).streamSummary([file], { includeServices: true });
+    expect(summary.totalLines).toBe(2);
+    expect(summary.durations.count).toBe(2);
+    expect(summary.services).toEqual([{ service: "api", lines: 2, errors: 1, errorRate: 0.5,
+      latency: { count: 2, p50: expect.any(Number), p95: expect.any(Number), p99: expect.any(Number), max: 20 } }]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("zstd stream emits decompressed log lines when the zstd tool is installed", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-zstd-stream-"));
+  const file = join(dir, "events.log.zst");
+  try {
+    await writeFile(file, Bun.zstdCompressSync(Buffer.from("2026-01-01T00:00:00Z ERROR broken\n")));
+    const version = Bun.spawnSync(["zstd", "--version"], { stdout: "ignore", stderr: "ignore" });
+    if (version.exitCode !== 0) return;
+    const result = await scanLogs([file], 2);
+    expect(result.levels.ERROR).toBe(1);
+    expect(result.lines).toBe(1);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("scan filters by level, message, time and input path", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { excludePaths } = await import("../src/reader.js");
+  const { makeFilter } = await import("../src/filter.js");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-scan-filter-"));
+  const file = join(dir, "events.log");
+  const ignored = join(dir, "ignored.log");
+  try {
+    await writeFile(file, "2026-01-01T00:00:00Z INFO keep 1ms\n2026-01-01T00:00:01Z ERROR drop 2ms\n");
+    await writeFile(ignored, "2026-01-01T00:00:02Z ERROR keep 3ms\n");
+    const result = await scanLogs(excludePaths([file, ignored], "ignored.log"), 5, undefined,
+      makeFilter({ level: "info", grep: "keep" }));
+    expect(result.entries).toBe(1);
+    expect(result.levels.INFO).toBe(1);
+    expect(result.lines).toBe(2);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

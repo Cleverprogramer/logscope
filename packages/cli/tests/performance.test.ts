@@ -24,3 +24,10 @@ test("service summaries support nested and literal fields", () => {
     entry("ERROR", "10ms", { "service.name": "api" }), entry("INFO", "hello")]);
   expect(target.map(s => [s.service, s.lines, s.errorRate])).toEqual([["api", 2, 0.5], ["unknown", 1, 0]]);
 });
+
+test("service mappings combine aliases before calculating summaries", () => {
+  const rows = serviceSummaries([entry("INFO", "5ms", { service: "api-v1" }), entry("ERROR", "10ms", { service: "api-v2" })], undefined,
+    { "api-v1": "api", "api-v2": "api" });
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ service: "api", lines: 2, errors: 1, errorRate: 0.5 });
+});

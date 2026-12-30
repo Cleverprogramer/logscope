@@ -1,5 +1,6 @@
 import { parseTimestamp } from "./parser/timestamp.js";
 import type { LogEntry, LogLevel } from "./types.js";
+import { compileQuery } from "./query.js";
 
 export interface LevelFilterOptions {
   /** Comma-separated levels to keep, e.g. "error,warn". Case-insensitive. */
@@ -21,6 +22,7 @@ export interface LevelFilterOptions {
    * measured back from now) or an absolute ISO date/datetime.
    */
   before?: string;
+  where?: string;
 }
 
 const LEVEL_ALIASES: Record<string, LogLevel> = {
@@ -111,6 +113,8 @@ export function makeFilter(options: LevelFilterOptions): (entry: LogEntry) => bo
     }
     predicates.push((entry) => wanted.has(entry.level));
   }
+
+  if (options.where) predicates.push(compileQuery(options.where));
 
   if (options.grep) {
     let regex: RegExp;

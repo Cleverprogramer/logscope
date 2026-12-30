@@ -3,6 +3,11 @@ import { randomUUID } from "node:crypto";
 import { compileFormat } from "./parser/custom.js";
 
 export const DEFAULT_PRESETS_FILE = ".logscope-presets.json";
+export const BUILTIN_PRESETS: Record<string, string> = {
+  "iso-level": "{timestamp} {level} {message}",
+  "bracket-level": "[{timestamp}] [{level}] {message}",
+  "logfmt": "level={level} msg={message}",
+};
 type Presets = Record<string, string>;
 
 function validateName(name: string) {
@@ -38,15 +43,17 @@ async function writePresets(path: string, presets: Presets) {
 
 export async function getPreset(path: string, name: string) {
   validateName(name);
-  const presets = await readPresets(path);
-  if (!Object.hasOwn(presets, name)) throw new Error("unknown parser preset: " + name);
-  return presets[name]!;
+  const presets = await readPresets(path, true);
+  if (Object.hasOwn(presets, name)) return presets[name]!;
+  if (Object.hasOwn(BUILTIN_PRESETS, name)) return BUILTIN_PRESETS[name]!;
+  throw new Error("unknown parser preset: " + name);
 }
 
 export async function savePreset(path: string, name: string, format: string, replace = false) {
   validateName(name); compileFormat(format);
   const presets = await readPresets(path, true);
-  if (Object.hasOwn(presets, name) && !replace) throw new Error("preset already exists: " + name);
+  if ((Object.hasOwn(presets, name) || Object.hasOwn(BUILTIN_PRESETS, name)) && !replace)
+    throw new Error("preset already exists: " + name);
   Object.defineProperty(presets, name, { value: format, enumerable: true, writable: true, configurable: true });
   await writePresets(path, presets);
 }
