@@ -61,6 +61,7 @@ import { registerTrendsCommand } from "./commands/trends.js";
 import { registerBatchCommand } from "./commands/batch.js";
 import { registerRotationCommand } from "./commands/rotation.js";
 import { registerBookmarkCommand } from "./commands/bookmark.js";
+import { registerExploreCommands } from "./commands/explore.js";
 
 const program = new Command();
 
@@ -121,6 +122,7 @@ registerTrendsCommand(program);
 registerBatchCommand(program);
 registerRotationCommand(program);
 registerBookmarkCommand(program);
+registerExploreCommands(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 

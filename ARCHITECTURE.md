@@ -97,6 +97,10 @@ filters. `timeline.ts` orders entries across sources with untimed entries last.
 `snapshot.ts` captures filtered entries and brief findings in a versioned JSON
 file and restores timestamps when loading it.
 
+`merge-stream.ts` merges sorted input streams with a heap of source heads.
+`analysis/exploration.ts` contains streaming field profiles, pivot counts,
+reservoir sampling, quality checks, and window comparisons.
+
 `grouping/index.ts` replaces volatile message parts (UUIDs, IPs, hashes,
 quoted strings, and numbers) with placeholders, then keys groups by normalized
 signature plus level. Each group tracks count, representative sample, member

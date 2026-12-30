@@ -30,6 +30,7 @@ export interface ReadOptions extends LevelFilterOptions, QueryOptions {
   exclude?: string[];
   redact?: boolean;
   newestFirst?: boolean;
+  stream?: boolean;
 }
 
 /** `logscope read <files...>` — parse file(s)/globs/stdin and print entries. */

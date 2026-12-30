@@ -202,7 +202,7 @@ export class StreamingHistogram {
   private readonly ratio = Math.log(1.01);
   add(value: number) {
     if (!Number.isFinite(value) || value < 0) return;
-    const bin = value === 0 ? -1 : Math.floor(Math.log(value) / this.ratio);
+    const bin = value === 0 ? -Infinity : Math.floor(Math.log(value) / this.ratio);
     this.bins.set(bin, (this.bins.get(bin) ?? 0) + 1);
     this.samples++;
     this.maximum = Math.max(this.maximum, value);
@@ -213,7 +213,7 @@ export class StreamingHistogram {
     let seen = 0;
     for (const [bin, count] of [...this.bins].sort((a, b) => a[0] - b[0])) {
       seen += count;
-      if (seen >= wanted) return bin < 0 ? 0 : Math.exp((bin + 1) * this.ratio);
+      if (seen >= wanted) return bin === -Infinity ? 0 : Math.exp((bin + 1) * this.ratio);
     }
     return this.maximum;
   }

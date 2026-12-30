@@ -64,6 +64,11 @@ the asset with `bun run demo:gif`.
 | `trends` | Compare daily or weekly performance | `logscope trends app.log --period week --json` |
 | `batch` | Run analyses from a jobs file | `logscope batch jobs.json` |
 | `rotation` | Summarize numbered log rotations | `logscope rotation app.log --json` |
+| `pivot` | Count combinations of two fields | `logscope pivot app.log --row level --column service` |
+| `sample` | Select a reproducible sample | `logscope sample app.log --count 20 --seed 42` |
+| `quality` | Inspect timestamp and parsing quality | `logscope quality app.log` |
+| `fields` | Profile metadata coverage and values | `logscope fields app.log` |
+| `compare-windows` | Compare two time windows | `logscope compare-windows --help` |
 | `tail` | Follow one file as lines arrive | `logscope tail app.log --alert-rate 10` |
 | `stats` | Print totals, levels, and top groups once | `logscope stats app.log --json` |
 | `dashboard` | Open the interactive live terminal UI | `logscope dashboard app.log --theme nord` |
@@ -337,6 +342,41 @@ failed job makes the command exit with status 1.
 `rotation` discovers numbered files such as `app.log.1` and
 `app.log.2.gz`. It reports time gaps, overlaps as negative gaps, and missing
 generation counts. Files without timestamps have unknown gaps.
+
+### Exploring large logs
+
+```bash
+logscope snapshot open incident.json --speed 8
+logscope timeline a.log b.log --stream --out jsonl
+logscope pivot app.log --row level --column service
+logscope sample app.log --count 20 --seed 42 > sample.jsonl
+logscope quality 'logs/*.log'
+logscope fields app.log --max-values 10
+logscope query test api-errors app.log --limit 3
+logscope latency app.log --histogram 10,50,100,500 --json
+logscope bookmark export --format csv > bookmarks.csv
+logscope compare-windows app.log \
+  --baseline-start 2026-08-20T00:00:00Z --baseline-end 2026-08-21T00:00:00Z \
+  --current-start 2026-08-21T00:00:00Z --current-end 2026-08-22T00:00:00Z
+```
+
+Snapshot playback uses the captured entries and dashboard controls. Streaming
+timelines merge up to 256 sources with one buffered entry per source. Each
+source must already be in timestamp order, with untimed entries at the end.
+An ordering error can occur after earlier rows have been printed. Use the
+regular timeline command for unsorted inputs.
+
+Pivot fields can be entry fields such as `level` or metadata paths such as
+`service.name`. The command stops if `--max-cells` is exceeded. Sampling
+uses a seeded reservoir and returns entries in input order. Quality reports
+count timestamp reversals and consecutive duplicate raw lines per source.
+Field profiles show coverage, types, and counts for the first distinct values
+retained per field. The `truncated` flag indicates additional values exist.
+
+Window comparisons use inclusive starts and exclusive ends. Windows must be
+ordered and cannot overlap. Latency percentiles in this command are
+approximate. Histogram bounds are inclusive upper limits in milliseconds,
+followed by an overflow bucket.
 
 The dashboard shows summary boxes, a rate sparkline, ranked groups, and (when
 enabled) an entry browser. Keyboard controls:
