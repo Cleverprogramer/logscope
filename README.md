@@ -72,6 +72,14 @@ the asset with `bun run demo:gif`.
 | `serve` | Accept HTTP log posts and append them to a file | `logscope serve --port 7600 --out ingest.log` |
 | `report` | Write a self-contained HTML or Markdown report | `logscope report app.log -o report.html` |
 | `metrics` | Emit the stats report as Prometheus text format | `logscope metrics app.log` |
+| `doctor` | Diagnose detected formats and unparsed lines | `logscope doctor app.log` |
+| `routes` | Summarize request volume, errors, and latency per route | `logscope routes app.log --json` |
+| `slo` | Calculate error budget burn across time windows | `logscope slo app.log --target 99.9` |
+| `alerts check` | Evaluate JSON-configured alert rules | `logscope alerts check app.log --rules alerts.json` |
+| `service-spikes` | Find error bursts independently by service | `logscope service-spikes app.log` |
+| `release-compare` | Compare performance by release metadata | `logscope release-compare app.log` |
+| `spans` / `flow` | Inspect OpenTelemetry spans and cross-service edges | `logscope flow app.log` |
+| `source` | Stream Kubernetes or systemd journal logs | `logscope source journal --unit api.service -f` |
 
 All file-taking commands accept multiple paths and shell globs where shown;
 `-` reads stdin. Most multi-file analysis commands also accept repeated or
@@ -347,6 +355,67 @@ Use `--file` on preset commands and `--presets-file` when selecting a preset
 to use another location. Saving an existing name requires `--replace`.
 An explicit `read --format` takes precedence over the selected preset.
 
+Three parser packs are built in: `iso-level`, `bracket-level`, and `logfmt`.
+Run `logscope preset list` to see built-ins and saved formats. A saved preset
+cannot shadow a built-in unless `--replace` is supplied.
+
+## Operational analysis and integrations
+
+`doctor` reports the detected format, parse coverage, and representative lines
+for each input. `read --redact` and `export --redact` mask common credential
+assignments, bearer tokens, and email addresses in rendered output; source
+entries remain intact for analysis.
+
+Service names can be consolidated with a JSON mapping file:
+
+```json
+{"api-v1":"api", "api-v2":"api", "worker-prod":"worker"}
+```
+
+```bash
+logscope services app.log --map service-map.json --json
+logscope routes app.log --json
+logscope slo app.log --target 99.9 --window 1h --window 6h --json
+logscope baseline app.log --window 1h --same-time 7 --json
+logscope release-compare app.log --field deployment.version --json
+```
+
+SLO burn is the observed error rate divided by the allowed error rate. The
+default status bands are `alert` at 6× burn and `page` at 14.4×. Time-aware
+baseline windows use matching UTC time slices from prior days.
+
+Alert rules are a JSON array with a metric (`errors`, `errorRate`, or `p95Ms`),
+a threshold, and a duration window. Optional `level` and `contains` fields
+restrict which entries are examined:
+
+```json
+[{"name":"slow requests", "metric":"p95Ms", "threshold":250, "window":"5m"}]
+```
+
+```bash
+logscope alerts check app.log --rules alerts.json --fail-on-alert
+logscope service-spikes app.log --bucket 1m --level error --json
+```
+
+`spans` reads `trace_id`, `span_id`, and `parent_span_id` metadata, with
+optional `duration_ms` or start/end timestamps. `flow` aggregates parent-child
+edges where the service name changes. The source adapters stream output and
+can be piped into the normal parser:
+
+```bash
+logscope source kubernetes --pod api-0 -n prod -f | logscope read -
+logscope source journal --unit api.service --since "1 hour ago" -f | logscope read -
+```
+
+The dashboard's `services` panel compares per-service traffic, errors, error
+rate, and p95 latency. HTML bundles can include a baseline comparison with
+`report current.log --bundle --compare before.log -o report.html`.
+
+The local composite GitHub Action at `.github/actions/logscope-budget` runs
+the regression CLI against two log captures. See
+[`examples/logscope-budget.yml`](examples/logscope-budget.yml) for an example;
+the workflow must create or download both captures before invoking the action.
+
 ## Reports and integrations
 
 ### `report` — shareable output
@@ -355,6 +424,7 @@ An explicit `read --format` takes precedence over the selected preset.
 logscope report app.log -o report.html
 logscope report logs/*.log --md -o report.md
 logscope report app.log --level error --since 7d --top 20
+logscope report current.log --bundle --compare before.log -o report.html
 ```
 
 Without `-o`, the generated document is written to stdout. HTML reports are
@@ -421,12 +491,12 @@ user-wide defaults). A working example:
     "border": "blue"
   },
   "dashboard": {
-    "panels": ["stats", "rate", "groups", "entries"]
+      "panels": ["stats", "rate", "services", "groups", "entries"]
   }
 }
 ```
 
-Supported panel names are `stats`, `rate`, `groups`, and `entries`. Explicit
+Supported panel names are `stats`, `rate`, `services`, `groups`, and `entries`. Explicit
 CLI flags always override configuration. Invalid JSON, unknown themes, or
 duplicate/unknown panel names fail fast with a useful error.
 
