@@ -3,7 +3,7 @@ import { extractDurations, summarize } from "./latency.js";
 import { groupEntries } from "../grouping/index.js";
 import { diffGroups } from "./diff.js";
 import { performanceSummary } from "./performance.js";
-import { BoundedGroups, extractStreamDurations, streamEntries, StreamingHistogram } from "../stream.js";
+import { assertReplayableSources, BoundedGroups, extractStreamDurations, streamEntries, StreamingHistogram } from "../stream.js";
 import { messageSignature, type LogGroup } from "../grouping/index.js";
 import type { GroupDiff } from "./diff.js";
 
@@ -77,6 +77,7 @@ function approximateGroups(row: StreamWindowAggregate): LogGroup[] {
 /** Two-pass baseline comparison with bounded approximate message groups. */
 export async function streamCompareBaseline(paths: string[], windowMs: number, matches?: (entry: LogEntry) => boolean,
   exclude?: string | string[]) {
+  assertReplayableSources(paths);
   if (!Number.isFinite(windowMs) || windowMs <= 0) throw new Error("window must be positive");
   let latest: number | null = null;
   for await (const entry of streamEntries(paths, { matches, exclude }))
@@ -98,6 +99,7 @@ export async function streamCompareBaseline(paths: string[], windowMs: number, m
 /** Streaming same-time comparison retaining only counters and histogram bins. */
 export async function streamCompareSeasonalBaseline(paths: string[], windowMs: number, days = 7,
   matches?: (entry: LogEntry) => boolean, exclude?: string | string[]) {
+  assertReplayableSources(paths);
   if (!Number.isFinite(windowMs) || windowMs <= 0) throw new Error("window must be positive");
   if (!Number.isSafeInteger(days) || days < 1 || days > 90) throw new Error("same-time days must be between 1 and 90");
   let latest: number | null = null;

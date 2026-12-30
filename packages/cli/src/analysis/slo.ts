@@ -1,5 +1,5 @@
 import type { LogEntry } from "../types.js";
-import { extractStreamDurations, streamEntries, StreamingHistogram } from "../stream.js";
+import { assertReplayableSources, extractStreamDurations, streamEntries, StreamingHistogram } from "../stream.js";
 
 export interface SloWindow {
   windowMs: number;
@@ -51,6 +51,7 @@ export function calculateLatencySloBurn(entries: LogEntry[], targetPercent: numb
 /** Two-pass bounded-memory latency SLO evaluation. */
 export async function streamLatencySloBurn(paths: string[], targetPercent: number, thresholdMs: number,
   windowsMs: number[], matches?: (entry: LogEntry) => boolean, exclude?: string | string[]): Promise<LatencySloWindow[]> {
+  assertReplayableSources(paths);
   validateLatencySlo(targetPercent, thresholdMs, windowsMs);
   let end: number | null = null;
   for await (const entry of streamEntries(paths, { matches, exclude }))
@@ -103,6 +104,7 @@ export function calculateSloBurn(entries: LogEntry[], targetPercent: number, win
 /** Two-pass streaming equivalent of calculateSloBurn with O(window count) memory. */
 export async function streamSloBurn(paths: string[], targetPercent: number, windowsMs: number[],
   matches?: (entry: LogEntry) => boolean, exclude?: string | string[]): Promise<SloWindow[]> {
+  assertReplayableSources(paths);
   if (!Number.isFinite(targetPercent) || targetPercent <= 0 || targetPercent >= 100)
     throw new Error("SLO target must be greater than 0 and less than 100");
   if (!windowsMs.length || windowsMs.some(ms => !Number.isFinite(ms) || ms <= 0))

@@ -1,7 +1,7 @@
 import type { LogEntry } from "../types.js";
 import { parseDurationMs } from "../filter.js";
 import { summarize, extractDurations } from "./latency.js";
-import { extractStreamDurations, streamEntries, StreamingHistogram } from "../stream.js";
+import { assertReplayableSources, extractStreamDurations, streamEntries, StreamingHistogram } from "../stream.js";
 import { compileQuery } from "../query.js";
 
 export interface AlertRule {
@@ -138,6 +138,7 @@ export function evaluateAlertRules(entries: LogEntry[], rules: AlertRule[]): Ale
 /** Two-pass rules evaluation; only counters and histogram bins stay in memory. */
 export async function streamEvaluateAlertRules(paths: string[], rules: AlertRule[], matches?: (entry: LogEntry) => boolean,
   exclude?: string | string[]): Promise<AlertResult[]> {
+  assertReplayableSources(paths);
   const ruleMatches = rules.map(ruleMatcher);
   let latest: number | null = null;
   for await (const entry of streamEntries(paths, { matches, exclude }))
