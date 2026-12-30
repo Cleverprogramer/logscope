@@ -2,6 +2,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import React from "react";
 import { render } from "ink";
+import { readAnnotations } from "../annotations.js";
 import { ReplayDashboard } from "../dashboard/replay.js";
 import { Dashboard } from "../dashboard/Dashboard.js";
 import { expandPaths } from "../reader.js";
@@ -25,6 +26,7 @@ export interface DashboardOptions {
   replay?: boolean;
   speed?: string;
   panels?: string;
+  annotations?: string;
 }
 
 const LEVEL_ALIASES = ["error", "warn", "warning", "info", "debug", "unknown"];
@@ -80,10 +82,12 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
     .map(entry => ({ ...entry, source: paths[i]! })).filter(matches));
   if (paths.length > 1) entries.sort((a, b) => (a.timestamp?.getTime() ?? Infinity) - (b.timestamp?.getTime() ?? Infinity) || 0);
 
+  if (options.annotations && !options.replay) throw new Error("--annotations requires --replay");
   if (options.replay) {
     const speed = Number(options.speed ?? "1");
     if (!Number.isFinite(speed) || speed <= 0 || speed > 64) throw new Error("--speed must be between 0 and 64");
-    const instance = render(<ReplayDashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} speed={speed} />, { exitOnCtrlC: true });
+    const annotations = options.annotations ? await readAnnotations(options.annotations) : [];
+    const instance = render(<ReplayDashboard annotations={annotations} file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} speed={speed} />, { exitOnCtrlC: true });
     await instance.waitUntilExit();
     return;
   }
@@ -141,6 +145,7 @@ export function registerDashboardCommand(program: Command): void {
     .option("--panels <names>", "comma-separated dashboard panels: stats,rate,groups,entries")
     .option("--ascii", "use ASCII-only symbols")
     .option("--icons", "prefix levels with semantic icons")
+    .option("--annotations <file>", "show annotations during replay")
     .option("--replay", "replay historical entries in the dashboard")
     .option("--speed <n>", "replay speed multiplier", "1")
     .option("--banner", "show a static startup branding banner")
