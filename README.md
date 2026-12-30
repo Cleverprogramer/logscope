@@ -108,6 +108,14 @@ combined. `--ascii` replaces Unicode markers for restricted terminals, and
 `--out jsonl` emits one JSON object per entry without color or decoration,
 which makes it safe to pipe into `jq`, another process, or a file.
 
+Structured `--where` filters support comparisons, `AND`/`OR`/`NOT`, regex
+matching, field presence, membership, and string containment:
+
+```bash
+logscope read app.log --where 'service.name exists AND status in (200, 201)'
+logscope read app.log --where 'message contains timeout AND status not in (200, 204)'
+```
+
 ### `tail` — follow a live file
 
 ```bash

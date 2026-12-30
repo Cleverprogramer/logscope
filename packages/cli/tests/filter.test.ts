@@ -157,7 +157,7 @@ describe("structured query", () => {
   const entry = {
     line: 2, raw: "ERROR failed", message: "failed for user", level: "ERROR" as const,
     timestamp: new Date("2026-01-01T00:00:00Z"), unparsed: false,
-    metadata: { service: { name: "api" }, count: 4 },
+    metadata: { service: { name: "api" }, count: 4, tags: ["edge", "prod"], nullable: null },
   };
   test("combines metadata, text and numeric predicates with precedence", () => {
     const matches = compileQuery('level = error AND service.name = api AND (count >= 4 OR message =~ timeout)');
@@ -168,5 +168,20 @@ describe("structured query", () => {
     expect(compileQuery("missing = x")(entry)).toBe(false);
     expect(() => compileQuery("level =")).toThrow();
     expect(() => compileQuery("message =~ [")).toThrow();
+  });
+  test("supports exists, in, contains, and their negated forms", () => {
+    expect(compileQuery("service.name exists AND count in (2, 4, 6)")(entry)).toBe(true);
+    expect(compileQuery('message contains "failed for"')(entry)).toBe(true);
+    expect(compileQuery("count not in (1, 2)")(entry)).toBe(true);
+    expect(compileQuery('message not contains "timeout"')(entry)).toBe(true);
+    expect(compileQuery("nullable exists")(entry)).toBe(true);
+    expect(compileQuery("missing exists")(entry)).toBe(false);
+    expect(compileQuery("missing not in (a, b)")(entry)).toBe(false);
+    expect(compileQuery('tags contains "prod"')(entry)).toBe(true);
+  });
+  test("rejects malformed membership operators", () => {
+    expect(() => compileQuery("count in 1,2")).toThrow("parenthesized");
+    expect(() => compileQuery("count in ()")).toThrow("must not be empty");
+    expect(() => compileQuery("count not like 3")).toThrow("expected in or contains");
   });
 });
