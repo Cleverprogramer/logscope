@@ -11,6 +11,7 @@ export interface CorrelateOptions {
   json?: boolean;
   exclude?: string[];
   by?: string;
+  "max-pairs"?: string;
 }
 
 function compilePattern(value: string, name: string): RegExp {
@@ -33,6 +34,7 @@ export async function correlateCommand(files: string[], options: CorrelateOption
     compilePattern(options.after, "after"),
     windowMs,
     options.by,
+    Number(options["max-pairs"] ?? 10_000),
   );
 
   if (options.json) {
@@ -44,6 +46,9 @@ export async function correlateCommand(files: string[], options: CorrelateOption
       beforeCount: correlation.beforeCount,
       correlatedCount: correlation.correlatedCount,
       rate: correlation.rate,
+      pairsTruncated: correlation.pairsTruncated,
+      delaySummary: correlation.delaySummary,
+      delayPercentilesApproximate: correlation.delayPercentilesApproximate,
       pairs: correlation.pairs.map((pair) => ({
         beforeLine: pair.before.line,
         afterLine: pair.after.line,
@@ -61,6 +66,7 @@ export async function correlateCommand(files: string[], options: CorrelateOption
   }
   const percent = (correlation.rate * 100).toFixed(1);
   console.log(`${chalk.bold(String(correlation.correlatedCount))}/${correlation.beforeCount} sequences correlated (${percent}%)`);
+  console.log(chalk.dim(`delay p50 ${correlation.delaySummary.p50 ?? "n/a"}ms · p95 ${correlation.delaySummary.p95 ?? "n/a"}ms · max ${correlation.delaySummary.max ?? "n/a"}ms${correlation.delayPercentilesApproximate ? " (approximate)" : ""}`));
   for (const pair of correlation.pairs.slice(0, 20)) {
     console.log(chalk.dim(`  line ${pair.before.line} → ${pair.after.line} (${pair.delayMs}ms)`));
   }
@@ -76,6 +82,7 @@ export function registerCorrelateCommand(program: Command): void {
     .requiredOption("--after <pattern>", "regex for the following event")
     .option("--window <duration>", "maximum delay between events (10s, 5m, 1h)", "5m")
     .option("--by <metadata.path>", "require both events to share a metadata key")
+    .option("--max-pairs <n>", "maximum pair details retained and printed", "10000")
     .option("--json", "output machine-readable JSON")
     .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collect, [])
     .action(async (files: string[], options: CorrelateOptions) => {

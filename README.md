@@ -297,6 +297,7 @@ logscope baseline app.log --window 1h --json
 logscope trace app.log --waterfall
 logscope trace huge.log --stream --max-traces 20000 --events 5 --aggregate
 logscope correlate app.log --before 'WARN retry' --after 'INFO recovered' --by request.id
+logscope correlate app.log --before 'WARN retry' --after 'INFO recovered' --max-pairs 100
 
 # Save and reopen a dashboard configuration
 logscope workspace save morning.json 'logs/*.log' --level error,warn --panels stats,groups,entries
