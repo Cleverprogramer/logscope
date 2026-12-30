@@ -32,6 +32,9 @@ bun run compile
 ./dist/logscope stats ../../sample.log --json
 ```
 
+The npm CLI package requires Bun because it uses Bun runtime APIs. Its
+installation steps and examples are in the [CLI package README](packages/cli/README.md).
+
 The root `sample.log` is a copy of `samples/sample.log` kept for backwards
 compatibility with tests and scripts. It deliberately mixes plain text and
 JSONL, repeats error groups, includes a duration, and contains one malformed

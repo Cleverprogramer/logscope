@@ -2,7 +2,31 @@
   "name": "logscope",
   "version": "0.1.0",
   "description": "Terminal-based log analysis & observability toolkit",
+  "author": "Cleverprogramer",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Cleverprogramer/logscope.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/Cleverprogramer/logscope#readme",
+  "bugs": {
+    "url": "https://github.com/Cleverprogramer/logscope/issues"
+  },
+  "keywords": [
+    "logs",
+    "log-analysis",
+    "observability",
+    "cli",
+    "bun"
+  ],
   "type": "module",
+  "files": [
+    "src",
+    "scripts/build.ts",
+    "README.md",
+    "LICENSE"
+  ],
   "bin": {
     "logscope": "./src/index.ts"
   },
@@ -10,7 +34,8 @@
     "start": "bun run src/index.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "compile": "bun run scripts/build.ts"
+    "compile": "bun run scripts/build.ts",
+    "prepublishOnly": "cd ../.. && bun run release:check"
   },
   "dependencies": {
     "chalk": "^5.3.0",
