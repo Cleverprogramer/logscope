@@ -44,6 +44,7 @@ import { DEFAULT_PRESETS_FILE, getPreset } from "./presets.js";
 import { setDefaultFormat } from "./parser/index.js";
 
 import { registerDoctorCommand } from "./commands/doctor.js";
+import { registerRoutesCommand } from "./commands/routes.js";
 
 const program = new Command();
 
@@ -86,6 +87,7 @@ registerExportCommand(program);
 registerRegressionCommand(program);
 registerPresetCommand(program);
 registerDoctorCommand(program);
+registerRoutesCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
