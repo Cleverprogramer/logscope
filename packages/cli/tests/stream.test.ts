@@ -29,3 +29,19 @@ test("scan handles multiline records and empty files", async () => {
   expect(result.groups.length).toBeLessThanOrEqual(5);
   await expect(scanLogs(["-", "-"], 2)).rejects.toThrow("stdin");
 });
+
+test("scan reads gzip streams and reports corrupt input", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { gzipSync } = await import("node:zlib");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-stream-"));
+  try {
+    const file = join(dir, "app.log.gz");
+    await writeFile(file, gzipSync("2026-01-01T00:00:00Z ERROR failed\n"));
+    const target = await scanLogs([file], 2);
+    expect(target.levels.ERROR).toBe(1);
+    await writeFile(file, "invalid gzip");
+    await expect(scanLogs([file], 2)).rejects.toThrow();
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
