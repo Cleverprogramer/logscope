@@ -487,11 +487,14 @@ self-contained; Markdown output is convenient for tickets and code review.
 logscope serve --port 7600 --out ingest.log
 curl -X POST --data-binary @app.log http://127.0.0.1:7600/logs
 curl http://127.0.0.1:7600/healthz
+curl http://127.0.0.1:7600/metrics
 logscope dashboard ingest.log
 ```
 
 `POST /logs` appends the request body verbatim (adding a final newline when
-needed). `GET /healthz` returns `ok`; all other routes return 404.
+needed). `GET /healthz` returns `ok`. `GET /metrics` exposes request, accepted
+post, byte, and line counters in Prometheus text format; other routes return
+404.
 
 ### `metrics` — Prometheus export
 
