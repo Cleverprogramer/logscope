@@ -2,11 +2,12 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { renderReportBundle } from "./report-bundle.js";
+import { renderReportBundle, type ReportComparison } from "./report-bundle.js";
 import { readLogFiles } from "../reader.js";
 import { makeFilter } from "../filter.js";
 import { computeStats, summarizeStats } from "./stats.js";
 import { renderHtmlReport, renderMarkdownReport, type ReportOptions } from "./report.js";
+import { performanceSummary } from "../analysis/performance.js";
 
 export interface ReportCommandOptions extends ReportOptions {
   /** Output path (.html default, .md for markdown). */
@@ -14,6 +15,7 @@ export interface ReportCommandOptions extends ReportOptions {
   md?: boolean;
   bundle?: boolean;
   exclude?: string[];
+  compare?: string;
 }
 
 /**
@@ -27,12 +29,21 @@ export async function reportCommand(
   if (options.bundle && markdown) {
     throw new Error("--bundle requires HTML output; omit --md and use an .html output path");
   }
+  if (options.compare && !options.bundle) throw new Error("--compare requires --bundle");
   const title = files.join(", ");
   let content: string;
   if (options.bundle) {
     const result = await readLogFiles(files, { exclude: options.exclude });
     const entries = result.entries.filter(makeFilter(options));
-    content = renderReportBundle(title, summarizeStats(entries, options), entries);
+    let comparison: ReportComparison | undefined;
+    if (options.compare) {
+      const before = (await readLogFiles([options.compare])).entries.filter(makeFilter(options));
+      const summary = (items: typeof entries) => ({ lines: items.length, errors: items.filter(e => e.level === "ERROR").length,
+        errorRate: items.length ? items.filter(e => e.level === "ERROR").length / items.length : null,
+        p95Ms: performanceSummary(items).latency.p95 });
+      comparison = { title: options.compare, baseline: summary(before), current: summary(entries) };
+    }
+    content = renderReportBundle(title, summarizeStats(entries, options), entries, comparison);
   } else {
     const report = await computeStats(files, options);
     content = markdown ? renderMarkdownReport(title, report) : renderHtmlReport(title, report);
@@ -54,6 +65,7 @@ export function registerReportCommand(program: Command): void {
     .argument("<files...>", 'log file paths or glob patterns; "-" for stdin')
     .option("-o <path>", "output file (default: stdout)")
     .option("--bundle", "include an activity chart and recent entries in HTML")
+    .option("--compare <file>", "include baseline comparison metrics in a bundle report")
     .option("--md", "render Markdown instead of HTML")
     .option("--level <levels>", 'filter by level(s), e.g. "error,warn"')
     .option("--since <when>", 'only include entries after this time ("30s", "2h", ISO date)')
