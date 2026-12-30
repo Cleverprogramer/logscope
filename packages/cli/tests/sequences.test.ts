@@ -32,4 +32,15 @@ describe("correlateSequence", () => {
     expect(result.beforeCount).toBe(0);
     expect(result.correlatedCount).toBe(0);
   });
+  test("correlates within the same metadata key only", () => {
+    const result = correlateSequence([
+      { ...entry(1, "2026-01-01T00:00:00Z", "WARN", "start"), metadata: { request: { id: "a" } } },
+      { ...entry(2, "2026-01-01T00:00:01Z", "ERROR", "done"), metadata: { request: { id: "b" } } },
+      { ...entry(3, "2026-01-01T00:00:02Z", "ERROR", "done"), metadata: { request: { id: "a" } } },
+      { ...entry(4, "2026-01-01T00:00:03Z", "WARN", "start"), metadata: {} },
+    ], /WARN start/, /ERROR done/, 10_000, "request.id");
+    expect(result.beforeCount).toBe(1);
+    expect(result.correlatedCount).toBe(1);
+    expect(result.pairs[0]?.after.line).toBe(3);
+  });
 });

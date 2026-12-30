@@ -10,6 +10,7 @@ export interface CorrelateOptions {
   window?: string;
   json?: boolean;
   exclude?: string[];
+  by?: string;
 }
 
 function compilePattern(value: string, name: string): RegExp {
@@ -31,12 +32,14 @@ export async function correlateCommand(files: string[], options: CorrelateOption
     compilePattern(options.before, "before"),
     compilePattern(options.after, "after"),
     windowMs,
+    options.by,
   );
 
   if (options.json) {
     console.log(JSON.stringify({
       before: options.before,
       after: options.after,
+      by: options.by,
       windowMs,
       beforeCount: correlation.beforeCount,
       correlatedCount: correlation.correlatedCount,
@@ -51,7 +54,7 @@ export async function correlateCommand(files: string[], options: CorrelateOption
   }
 
   console.log(chalk.bold.underline(`logscope correlate — ${files.join(", ")}`));
-  console.log(chalk.dim(`/${options.before}/ → /${options.after}/ within ${options.window ?? "5m"}\n`));
+  console.log(chalk.dim(`/${options.before}/ → /${options.after}/ within ${options.window ?? "5m"}${options.by ? ` · matching ${options.by}` : ""}\n`));
   if (correlation.beforeCount === 0) {
     console.log(chalk.yellow("no timestamped entries matched the before pattern"));
     return;
@@ -72,6 +75,7 @@ export function registerCorrelateCommand(program: Command): void {
     .requiredOption("--before <pattern>", "regex for the preceding event")
     .requiredOption("--after <pattern>", "regex for the following event")
     .option("--window <duration>", "maximum delay between events (10s, 5m, 1h)", "5m")
+    .option("--by <metadata.path>", "require both events to share a metadata key")
     .option("--json", "output machine-readable JSON")
     .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collect, [])
     .action(async (files: string[], options: CorrelateOptions) => {
