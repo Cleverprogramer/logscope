@@ -2,6 +2,7 @@ import { painter } from "./color.js";
 import type { LogGroup } from "./grouping/index.js";
 import type { LogLevel } from "./types.js";
 import { levelIcon, symbol } from "./symbols.js";
+import { displayTimestamp, getDisplayTimeZone } from "./time-display.js";
 
 /** Chalk color name per log level, resolved through the paint gate. */
 const LEVEL_COLOR_NAMES: Record<LogLevel, "red" | "yellow" | "blue" | "gray" | "magenta"> = {
@@ -23,12 +24,13 @@ const LEVEL_WIDTH = 7; // "UNKNOWN".length
 
 export function formatTimestamp(timestamp: Date | null, tz?: string, pattern?: string): string {
   if (!timestamp) return painter().gray("                 ".slice(0, 19));
-  const text = pattern ? formatPattern(timestamp, tz, pattern) : tz ? formatInZone(timestamp, tz) : timestamp.toISOString().replace("T", " ").slice(0, 19);
+  const zone = tz ?? getDisplayTimeZone();
+  const text = pattern ? formatPattern(timestamp, zone, pattern) : displayTimestamp(timestamp, zone);
   return painter().gray(text);
 }
 
 function formatPattern(timestamp: Date, tz: string | undefined, pattern: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: tz ?? "UTC", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3, hour12: false }).formatToParts(timestamp).reduce<Record<string, string>>((acc, part) => { acc[part.type] = part.value; return acc; }, {});
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: tz ?? "UTC", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3, hourCycle: "h23" }).formatToParts(timestamp).reduce<Record<string, string>>((acc, part) => { acc[part.type] = part.value; return acc; }, {});
   const tokens: Record<string, string> = { YYYY: parts.year!, MM: parts.month!, DD: parts.day!, HH: parts.hour!, mm: parts.minute!, ss: parts.second!, SSS: parts.fractionalSecond! };
   const remainder = pattern.replace(/YYYY|SSS|MM|DD|HH|mm|ss/g, "");
   if (/[YMDHmsS]/.test(remainder)) throw new Error("Invalid --time-format. Use YYYY, MM, DD, HH, mm, ss, and SSS tokens.");
@@ -49,26 +51,6 @@ export function assertTimeZone(tz: string): string {
 }
 
 /** "YYYY-MM-DD HH:mm:ss" rendering of `timestamp` in the given IANA zone. */
-function formatInZone(timestamp: Date, tz: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  })
-    .formatToParts(timestamp)
-    .reduce<Record<string, string>>((acc, p) => {
-      acc[p.type] = p.value;
-      return acc;
-    }, {});
-  const { year, month, day, hour, minute, second } = parts as Record<string, string>;
-  return `${year}-${month}-${day} ${hour}:${minute}:${second}`;
-}
-
 /**
  * Format one entry as a single colored console line. `tz` converts the
  * displayed timestamp to an IANA zone; omitted means UTC ISO rendering.
@@ -153,7 +135,7 @@ export function formatSummary(result: { totalLines: number; unparsedLines: numbe
 function formatGroupMeta(group: LogGroup): string {
   const seen: string[] = [];
   if (group.firstSeen) {
-    const fmt = (d: Date) => d.toISOString().replace("T", " ").slice(0, 19);
+    const fmt = (d: Date) => displayTimestamp(d);
     seen.push(fmt(group.firstSeen));
     if (group.lastSeen && group.lastSeen !== group.firstSeen) seen.push(fmt(group.lastSeen));
   }

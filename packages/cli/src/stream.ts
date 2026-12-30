@@ -1,5 +1,6 @@
 import { parseLog, isContinuation } from "./parser/index.js";
 import { unknownEntry } from "./parser/plain.js";
+import { CsvLogParser, isCsvPath } from "./parser/csv.js";
 import { messageSignature } from "./grouping/index.js";
 import type { LogEntry, LogLevel } from "./types.js";
 import { fieldAt } from "./analysis/fields.js";
@@ -9,6 +10,27 @@ export interface StreamEntriesOptions {
   formatTemplate?: string;
   matches?: (entry: LogEntry) => boolean;
   exclude?: string | string[];
+}
+
+async function* parsedRecords(path: string, formatTemplate?: string): AsyncGenerator<{ entry: LogEntry; continuation: boolean }> {
+  if (isCsvPath(path)) {
+    const parser = new CsvLogParser();
+    let line = 0;
+    for await (const raw of streamLines(fileChunks(path))) {
+      const entry = parser.push(raw, line++);
+      if (entry) yield { entry, continuation: false };
+    }
+    parser.finish();
+    return;
+  }
+  let line = 0, previousParsed = false;
+  for await (const raw of streamLines(fileChunks(path))) {
+    const entry = parseLog(raw, { startLine: line, formatTemplate }).entries[0] ?? unknownEntry(raw, line);
+    line++;
+    const continuation = entry.unparsed && previousParsed && isContinuation(raw);
+    if (!continuation) previousParsed = !entry.unparsed;
+    yield { entry, continuation };
+  }
 }
 
 /** Guard analyses that reopen their inputs before a second pass. */
@@ -25,12 +47,8 @@ export async function* streamEntries(paths: string[], options: StreamEntriesOpti
   const selected = excludePaths(expanded, options.exclude);
   if (selected.filter(path => path === "-").length > 1) throw new Error("stdin may only be read once");
   for (const path of selected) {
-    let line = 0, previousParsed = false;
-    for await (const raw of streamLines(fileChunks(path))) {
-      const entry = parseLog(raw, { startLine: line, formatTemplate: options.formatTemplate }).entries[0] ?? unknownEntry(raw, line);
-      line++;
-      if (entry.unparsed && previousParsed && isContinuation(raw)) continue;
-      previousParsed = !entry.unparsed;
+    for await (const { entry, continuation } of parsedRecords(path, options.formatTemplate)) {
+      if (continuation) continue;
       const sourced = { ...entry, source: path };
       if (!options.matches || options.matches(sourced)) yield sourced;
     }
@@ -137,13 +155,9 @@ export async function scanLogs(paths: string[], capacity: number, formatTemplate
   let first: number | null = null, last: number | null = null;
   if (paths.filter(p => p === "-").length > 1) throw new Error("stdin may only be read once");
   for (const path of paths) {
-    let line = 0, previousParsed = false;
-    for await (const raw of streamLines(fileChunks(path))) {
+    for await (const { entry: parsed, continuation } of parsedRecords(path, formatTemplate)) {
       lines++;
-      const parsed = parseLog(raw, { startLine: line, formatTemplate }).entries[0] ?? unknownEntry(raw, line);
-      line++;
-      if (parsed.unparsed && previousParsed && isContinuation(raw)) continue;
-      previousParsed = !parsed.unparsed;
+      if (continuation) continue;
       if (!matches(parsed)) continue;
       entries++; levels[parsed.level]++;
       if (parsed.unparsed) unparsed++;
@@ -225,13 +239,9 @@ export async function streamSummary(paths: string[], options: StreamOptions = {}
   let totalLines = 0, unparsedLines = 0, first: number | null = null, last: number | null = null;
   if (selected.filter(path => path === "-").length > 1) throw new Error("stdin may only be read once");
   for (const path of selected) {
-    let line = 0, previousParsed = false;
-    for await (const raw of streamLines(fileChunks(path))) {
+    for await (const { entry, continuation } of parsedRecords(path, options.formatTemplate)) {
       totalLines++;
-      const entry = parseLog(raw, { startLine: line, formatTemplate: options.formatTemplate }).entries[0] ?? unknownEntry(raw, line);
-      line++;
-      if (entry.unparsed && previousParsed && isContinuation(raw)) continue;
-      previousParsed = !entry.unparsed;
+      if (continuation) continue;
       if (!matches(entry)) continue;
       levels[entry.level]++;
       if (entry.unparsed) unparsedLines++;

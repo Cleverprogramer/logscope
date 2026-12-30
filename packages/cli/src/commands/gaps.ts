@@ -5,6 +5,7 @@ import { readLogFiles } from "../reader.js";
 import { parseDurationMs } from "../filter.js";
 import { findGaps, formatDuration, type Gap } from "../analysis/gaps.js";
 import type { LogEntry } from "../types.js";
+import { displayTimestamp } from "../time-display.js";
 
 export interface GapsOptions {
   /** Minimum silence length to report, e.g. "5m". */
@@ -14,7 +15,7 @@ export interface GapsOptions {
 
 function renderGap(gap: Gap, rank: number): string {
   const p = painter();
-  const fmt = (d: Date) => d.toISOString().replace("T", " ").slice(0, 19);
+  const fmt = (d: Date) => displayTimestamp(d);
   return (
     `${p.dim(`${String(rank).padStart(2)}.`)} ` +
     `${p.yellow(formatDuration(gap.durationMs)).padEnd(12)} ` +

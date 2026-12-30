@@ -2,6 +2,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { parseDurationMs } from "../filter.js";
 import { readLogFiles } from "../reader.js";
+import { displayTimestamp } from "../time-display.js";
 import {
   computeHeatmap,
   renderHeatmap,
@@ -40,7 +41,7 @@ export async function heatmapCommand(files: string[], options: HeatmapOptions): 
   }
 
   const title = files.join(", ");
-  const span = `${buckets[0]!.from.toISOString().slice(0, 19).replace("T", " ")} → ${buckets[buckets.length - 1]!.to.toISOString().slice(0, 19).replace("T", " ")}`;
+  const span = `${displayTimestamp(buckets[0]!.from)} → ${displayTimestamp(buckets[buckets.length - 1]!.to)}`;
   console.log(chalk.bold.underline(`logscope heatmap — ${title}`));
   console.log(chalk.dim(`bucket ${options.bucket ?? "1m"} · ${buckets.length} buckets · ${span}\n`));
   for (const line of renderHeatmap(buckets, { ascii: options.ascii })) {

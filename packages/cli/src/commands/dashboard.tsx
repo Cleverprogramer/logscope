@@ -20,6 +20,7 @@ import { resolvePanels } from "../dashboard/layout.js";
 import { LiveAlertRuleEvaluator, validateAlertRules, type AlertResult } from "../analysis/alert-rules.js";
 import { retainRecent } from "../dashboard/retention.js";
 import { collectStringOption } from "./option-collectors.js";
+import { CsvLogParser, isCsvPath, parseCsvLog, parseCsvPrefix } from "../parser/csv.js";
 
 export interface DashboardOptions extends QueryOptions {
   level?: string;
@@ -34,6 +35,7 @@ export interface DashboardOptions extends QueryOptions {
   panels?: string;
   annotations?: string;
   rules?: string;
+  bookmarksFile?: string;
   maxEntries?: string;
   exclude?: string[];
 }
@@ -75,8 +77,20 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
 
   // Retain a partial final line for the follower to complete after the snapshot.
   const offsets = contents.map(bytes => options.replay ? bytes.length : bytes.lastIndexOf(10) + 1);
-  const allEntries = contents.flatMap((bytes, i) => parseLog(bytes.subarray(0, offsets[i]).toString("utf8")).entries
-    .map(entry => ({ ...entry, source: paths[i]! })));
+  const csvParsers: Array<CsvLogParser | null> = [];
+  const allEntries = contents.flatMap((bytes, i) => {
+    const text = bytes.subarray(0, offsets[i]).toString("utf8");
+    let entries;
+    if (isCsvPath(paths[i]!)) {
+      const parsed = parseCsvPrefix(text);
+      csvParsers[i] = parsed.parser;
+      entries = options.replay ? parseCsvLog(text).entries : parsed.result.entries;
+    } else {
+      csvParsers[i] = null;
+      entries = parseLog(text).entries;
+    }
+    return entries.map(entry => ({ ...entry, source: paths[i]! }));
+  });
   const filtered = allEntries.filter(matches);
   const matchingEntries = paths.length > 1 ? sortTimeline(filtered) : filtered;
   let entries = retainRecent(matchingEntries, maxEntries);
@@ -94,13 +108,13 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
     const speed = Number(options.speed ?? "1");
     if (!Number.isFinite(speed) || speed <= 0 || speed > 64) throw new Error("--speed must be between 0 and 64");
     const annotations = options.annotations ? await readAnnotations(options.annotations) : [];
-    const instance = render(<ReplayDashboard annotations={annotations} file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} speed={speed} />, { exitOnCtrlC: true });
+    const instance = render(<ReplayDashboard annotations={annotations} file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} bookmarksFile={options.bookmarksFile} speed={speed} />, { exitOnCtrlC: true });
     await instance.waitUntilExit();
     return;
   }
 
   const instance = render(
-    <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} alertResults={alertResults} />,
+    <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} bookmarksFile={options.bookmarksFile} alertResults={alertResults} />,
     { exitOnCtrlC: true },
   );
 
@@ -112,12 +126,17 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
       for await (const { line, text } of followLines(path, {
         pollMs: 250, startLine, startOffset: offset, signal: controller.signal,
       })) {
-        if (text === "__TRUNCATED__") continue;
-        const entry = { ...parseArrivedLine(text, line), source: path };
+        if (text === "__TRUNCATED__") {
+          if (csvParsers[i]) csvParsers[i] = new CsvLogParser();
+          continue;
+        }
+        const parsed = csvParsers[i] ? csvParsers[i]!.push(text, line) : parseArrivedLine(text, line);
+        if (!parsed) continue;
+        const entry = { ...parsed, source: path };
         if (alertEvaluator) alertResults = alertEvaluator.push(entry);
         if (matches(entry)) entries = retainRecent([...entries, entry], maxEntries);
         instance.rerender(
-          <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} alertResults={alertResults} />
+          <Dashboard file={file} entries={entries} activeFilters={activeFilters} theme={theme} icons={options.icons} panels={panels} banner={options.banner} bookmarksFile={options.bookmarksFile} alertResults={alertResults} />
         );
       }
     } catch (error) {
@@ -148,6 +167,7 @@ export function registerDashboardCommand(program: Command): void {
     .option("--icons", "prefix levels with semantic icons")
     .option("--annotations <file>", "show annotations during replay")
     .option("--rules <file>", "show live rolling status for JSON alert rules")
+    .option("--bookmarks-file <path>", "dashboard bookmark storage")
     .option("--max-entries <n>", "maximum recent entries retained by the dashboard", "10000")
     .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collectStringOption, [])
     .option("--replay", "replay historical entries in the dashboard")

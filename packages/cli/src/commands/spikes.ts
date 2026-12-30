@@ -4,6 +4,7 @@ import { painter } from "../color.js";
 import { readLogFiles } from "../reader.js";
 import { parseDurationMs } from "../filter.js";
 import { detectSpikes } from "../analysis/anomalies.js";
+import { displayTimestamp } from "../time-display.js";
 
 export interface SpikesOptions {
   /** Bucket width, e.g. "1m". */
@@ -44,7 +45,7 @@ export async function spikesCommand(files: string[], options: SpikesOptions): Pr
   }
 
   for (const spike of spikes) {
-    const fmt = (d: Date) => d.toISOString().replace("T", " ").slice(0, 19);
+    const fmt = (d: Date) => displayTimestamp(d);
     console.log(
       `${painter().red("▲")} ${fmt(spike.from)} → ${fmt(spike.to)}  ` +
         `${painter().bold(String(spike.count))} events  ` +

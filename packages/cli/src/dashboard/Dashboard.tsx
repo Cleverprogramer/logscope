@@ -1,5 +1,5 @@
 import { Box, Text, useInput, useStdin, type Key } from "ink";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { LogEntry, LogLevel } from "../types.js";
 import { groupEntries, type LogGroup } from "../grouping/index.js";
 import { sparkline } from "./sparkline.js";
@@ -14,6 +14,10 @@ import { fieldValues, matchesField, type FieldValue } from "./fields.js";
 import type { DashboardPanel } from "./layout.js";
 import { serviceSummaries } from "../analysis/performance.js";
 import type { AlertResult } from "../analysis/alert-rules.js";
+import { DEFAULT_BOOKMARKS_FILE, readBookmarks, sameBookmarkedEntry, toggleBookmark, type Bookmark } from "../bookmarks.js";
+import { compileQuery } from "../query.js";
+import { completeQuery } from "./query-completion.js";
+import { displayTimestamp } from "../time-display.js";
 
 export interface DashboardProps {
   file: string;
@@ -26,6 +30,7 @@ export interface DashboardProps {
   banner?: boolean;
   alertResults?: AlertResult[];
   replayControls?: { onToggle: () => void; onSpeed: (factor: number) => void };
+  bookmarksFile?: string;
 }
 
 function StatBox({ label, value, color }: { label: string; value: number; color: string }) {
@@ -73,7 +78,7 @@ function MouseControls({ onMouse }: { onMouse: (event: MouseEvent) => void }): n
  * message groups. ↑/↓ select a group, enter expands its line numbers,
  * q/ctrl+c quits.
  */
-export function Dashboard({ file, entries, activeFilters, theme, icons, panels = ["stats", "rate", "services", "alerts", "groups", "entries"], banner = false, alertResults = [], replayControls }: DashboardProps): React.ReactElement {
+export function Dashboard({ file, entries, activeFilters, theme, icons, panels = ["stats", "rate", "services", "alerts", "groups", "entries"], banner = false, alertResults = [], replayControls, bookmarksFile = DEFAULT_BOOKMARKS_FILE }: DashboardProps): React.ReactElement {
   const [selected, setSelected] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [browser, setBrowser] = useState(false);
@@ -84,7 +89,21 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
   const [fieldMenu, setFieldMenu] = useState(false);
   const [fieldCursor, setFieldCursor] = useState(0);
   const [field, setField] = useState<FieldValue | null>(null);
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const bookmarkBusy = useRef(false);
+  const [notice, setNotice] = useState("");
+  const [editingWhere, setEditingWhere] = useState(false);
+  const [whereDraft, setWhereDraft] = useState("");
+  const [where, setWhere] = useState("");
   const fields = useMemo(() => fieldValues(entries), [entries]);
+  const suggestions = useMemo(() => completeQuery(whereDraft, fields), [whereDraft, fields]);
+  useEffect(() => {
+    let active = true;
+    readBookmarks(bookmarksFile, true).then(items => { if (active) setBookmarks(items); })
+      .catch(error => { if (active) setNotice(error instanceof Error ? error.message : String(error)); });
+    return () => { active = false; };
+  }, [bookmarksFile]);
+  const whereFilter = useMemo(() => where ? compileQuery(where) : () => true, [where]);
 
   const stats = useMemo(() => {
     const levels = { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, UNKNOWN: 0 };
@@ -103,7 +122,7 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
 
   const groups = useMemo(() => groupEntries(entries), [entries]);
   const services = useMemo(() => serviceSummaries(entries).slice(0, 8), [entries]);
-  const visibleEntries = useMemo(() => filterEntries(field ? entries.filter(e => matchesField(e, field)) : entries, query), [entries, query, field]);
+  const visibleEntries = useMemo(() => filterEntries(entries.filter(e => whereFilter(e) && (!field || matchesField(e, field))), query), [entries, query, field, whereFilter]);
   const recentErrors = recentErrorCount(entries, Date.now());
 
   // Per-level series sharing one time axis.
@@ -126,6 +145,21 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
   }, [entries, stats]);
 
   const handleKey = (input: string, key: Key) => {
+    if (editingWhere) {
+      if (key.escape) { setEditingWhere(false); setNotice(""); return; }
+      if (key.tab && suggestions[0] !== undefined) { setWhereDraft(suggestions[0]); return; }
+      if (key.return) {
+        try {
+          if (whereDraft.trim()) compileQuery(whereDraft);
+          setWhere(whereDraft.trim()); setEditingWhere(false); setEntryCursor(0); setNotice("");
+        } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+        return;
+      }
+      if (key.backspace || key.delete) setWhereDraft(s => s.slice(0, -1));
+      else if (input && !key.ctrl && !key.meta && !key.upArrow && !key.downArrow && !key.leftArrow && !key.rightArrow)
+        setWhereDraft(s => s + input.replace(/[\x00-\x1f\x7f]/g, ""));
+      return;
+    }
     if (fieldMenu) {
       if (key.escape) { setFieldMenu(false); return; }
       if (key.upArrow) setFieldCursor(i => Math.max(0, i - 1));
@@ -155,7 +189,16 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
     if (input === "e") { setBrowser((v) => !v); setEntryCursor(0); return; }
     if (input === "a") { setAlertIndex((i) => (i + 1) % ALERT_THRESHOLDS.length); return; }
     if (input === "/") { setBrowser(true); setSearching(true); return; }
+    if (input === ":") { setWhereDraft(where); setEditingWhere(true); setNotice(""); setBrowser(true); return; }
     if (browser) {
+      if (input === "b" && visibleEntries[entryCursor] && !bookmarkBusy.current) {
+        bookmarkBusy.current = true;
+        toggleBookmark(bookmarksFile, visibleEntries[entryCursor]!).then(items => {
+          setBookmarks(items); setNotice("bookmark updated");
+        }).catch(error => setNotice(error instanceof Error ? error.message : String(error)))
+          .finally(() => { bookmarkBusy.current = false; });
+        return;
+      }
       if (query.trim() && (input === "n" || input === "N")) {
         setEntryCursor(i => nextMatchIndex(i, visibleEntries.length, input === "N")); return;
       }
@@ -280,14 +323,17 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
       </Box>}
       {browser && (
         <Box flexDirection="column" marginTop={1}>
-          <Text bold>entries <Text dimColor>(↑↓ scroll · / search · n/N matches · e close)</Text></Text>
+          <Text bold>entries <Text dimColor>(↑↓ scroll · / search · : filter · b bookmark · n/N matches)</Text></Text>
+          {where && <Text dimColor>where: {where}</Text>}
+          {editingWhere && <Text color="yellow">:{whereDraft}▌ · tab {suggestions[0] ?? "no suggestion"}</Text>}
+          {notice && <Text color="yellow">{notice}</Text>}
           {field && <Text dimColor>field: {field.field}={field.value} · f to change</Text>}
           {searching && <Text color="yellow">/{query}▌</Text>}
           {!searching && query && <Text dimColor>filter: /{query}/ ({visibleEntries.length})</Text>}
           {visibleEntries.slice(Math.max(0, entryCursor - 4), entryCursor + 6).map((entry, i) => {
             const actual = Math.max(0, entryCursor - 4) + i;
             return <Text key={`${entry.line}:${actual}`} color={actual === entryCursor ? "cyan" : undefined}>
-              {actual === entryCursor ? "❯ " : "  "}{String(entry.line + 1).padStart(5)} {highlightMatches(entry.level, query).map((part, j) => <Text key={j} bold={part.match} color={part.match ? "yellow" : undefined}>{part.text}</Text>)}{" ".repeat(8 - entry.level.length)}{file.includes(", ") && entry.source ? `[${entry.source}] ` : ""}{highlightMatches(entry.message, query).map((part, j) => <Text key={j} bold={part.match} color={part.match ? "yellow" : undefined}>{part.text}</Text>)}
+              {actual === entryCursor ? "❯ " : "  "}{bookmarks.some(b => sameBookmarkedEntry(b.entry, entry)) ? "★" : " "}{String(entry.line + 1).padStart(5)} {highlightMatches(entry.level, query).map((part, j) => <Text key={j} bold={part.match} color={part.match ? "yellow" : undefined}>{part.text}</Text>)}{" ".repeat(8 - entry.level.length)}{file.includes(", ") && entry.source ? `[${entry.source}] ` : ""}{highlightMatches(entry.message, query).map((part, j) => <Text key={j} bold={part.match} color={part.match ? "yellow" : undefined}>{part.text}</Text>)}
             </Text>;
           })}
           {visibleEntries.length === 0 && <Text dimColor>no matching entries</Text>}
@@ -297,9 +343,9 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
       {selectedGroup && (
         <Box marginTop={1}>
           <Text dimColor>
-            seen {selectedGroup.firstSeen ? selectedGroup.firstSeen.toISOString().slice(0, 19).replace("T", " ") : "?"}
+            seen {selectedGroup.firstSeen ? displayTimestamp(selectedGroup.firstSeen) : "?"}
             {" → "}
-            {selectedGroup.lastSeen ? selectedGroup.lastSeen.toISOString().slice(0, 19).replace("T", " ") : "?"}
+            {selectedGroup.lastSeen ? displayTimestamp(selectedGroup.lastSeen) : "?"}
           </Text>
         </Box>
       )}

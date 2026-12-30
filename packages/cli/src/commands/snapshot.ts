@@ -4,10 +4,23 @@ import { DEFAULT_QUERIES_FILE } from "../saved-queries.js";
 import { createSnapshot, loadSnapshot, type SnapshotFilters } from "../snapshot.js";
 import { renderBrief, renderBriefMarkdown } from "./brief.js";
 import { collectStringOption } from "./option-collectors.js";
+import { compareSnapshots } from "../analysis/investigation.js";
 
 export function registerSnapshotCommand(program: Command): void {
   const command = program.command("snapshot").description("Capture and reopen incident investigations");
   const fail = (error: unknown) => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; };
+  command.command("compare <before> <after>").option("--json", "output comparison as JSON")
+    .action(async (before: string, after: string, options: { json?: boolean }) => {
+      try {
+        const result = compareSnapshots(await loadSnapshot(before), await loadSnapshot(after));
+        if (options.json) console.log(JSON.stringify(result, null, 2));
+        else {
+          console.log(`${result.before.name} → ${result.after.name}`);
+          console.log(`lines Δ ${result.delta.lines} · errors Δ ${result.delta.errors} · p95 ms Δ ${result.delta.p95Ms ?? "n/a"}`);
+          console.log(`groups: ${result.groups.added.length} added, ${result.groups.resolved.length} resolved, ${result.groups.changed.length} changed`);
+        }
+      } catch (error) { fail(error); }
+    });
   command.command("create <path> <files...>").description("Save selected entries and findings to a new file")
     .option("--name <name>", "incident name")
     .option("--level <levels>", "filter by level")

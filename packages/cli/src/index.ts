@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { Command } from "commander";
-import { loadConfig } from "./config.js";
+import { getConfig } from "./config.js";
+import { setDisplayTimeZone } from "./time-display.js";
 import { registerDashboardCommand } from "./commands/dashboard.js";
 import { registerReadCommand } from "./commands/read.js";
 import { registerStatsCommand } from "./commands/stats.js";
@@ -56,6 +57,10 @@ import { registerTimeseriesCommand } from "./commands/timeseries.js";
 import { registerTimelineCommand } from "./commands/timeline.js";
 import { registerQueryCommand } from "./commands/query.js";
 import { registerSnapshotCommand } from "./commands/snapshot.js";
+import { registerTrendsCommand } from "./commands/trends.js";
+import { registerBatchCommand } from "./commands/batch.js";
+import { registerRotationCommand } from "./commands/rotation.js";
+import { registerBookmarkCommand } from "./commands/bookmark.js";
 
 const program = new Command();
 
@@ -65,8 +70,10 @@ program
   .version("0.1.0")
   .option("--preset <name>", "use a saved parser preset")
   .option("--presets-file <path>", "parser presets file", DEFAULT_PRESETS_FILE)
+  .option("--timezone <zone>", "IANA timezone for displayed timestamps")
   .hook("preAction", async (root) => {
-    const options = root.opts<{ preset?: string; presetsFile: string }>();
+    const options = root.opts<{ preset?: string; presetsFile: string; timezone?: string }>();
+    setDisplayTimeZone(options.timezone ?? getConfig().tz);
     if (options.preset) setDefaultFormat(await getPreset(options.presetsFile, options.preset));
   });
 
@@ -110,6 +117,10 @@ registerTimeseriesCommand(program);
 registerTimelineCommand(program);
 registerQueryCommand(program);
 registerSnapshotCommand(program);
+registerTrendsCommand(program);
+registerBatchCommand(program);
+registerRotationCommand(program);
+registerBookmarkCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
