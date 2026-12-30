@@ -67,3 +67,15 @@ export function schemaGateViolations(
   }
   return violations;
 }
+
+/** Validate required and forbidden JSON Pointer paths in one schema snapshot. */
+export function schemaPolicyViolations(
+  schema: SchemaSummary,
+  policy: { required?: string[]; forbidden?: string[] } = {},
+): string[] {
+  const paths = new Set(schema.fields.map((field) => field.path));
+  return [
+    ...(policy.required ?? []).filter((path) => !paths.has(path)).map((path) => `missing required field ${path}`),
+    ...(policy.forbidden ?? []).filter((path) => paths.has(path)).map((path) => `present forbidden field ${path}`),
+  ];
+}

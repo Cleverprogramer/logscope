@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { readLogFiles } from "../reader.js";
-import { compareSchemas, schemaGateViolations, summarizeSchema, type SchemaGateRule } from "../analysis/schema.js";
+import { compareSchemas, schemaGateViolations, schemaPolicyViolations, summarizeSchema, type SchemaGateRule } from "../analysis/schema.js";
 
 const GATE_RULES = new Set<SchemaGateRule>(["any", "breaking", "added", "removed", "type-change", "missing-rate"]);
 
@@ -14,11 +14,21 @@ function parseGateRules(value?: string): SchemaGateRule[] {
   return [...new Set(rules as SchemaGateRule[])];
 }
 
+function collectPath(value: string, previous: string[]): string[] {
+  if (!value.startsWith("/")) throw new Error(`schema paths must be JSON Pointers beginning with /: ${value}`);
+  previous.push(value);
+  return previous;
+}
+
 export function registerSchemaCommand(program: Command) {
   program.command("schema").description("Explore metadata fields and compare their types")
     .argument("<files...>").option("--against <file>", "compare with a previous log file")
     .option("--fail-on <changes>", "fail CI on any, breaking, added, removed, type-change, or missing-rate changes")
-    .option("--json").action(async (files: string[], options: { against?: string; failOn?: string; json?: boolean }) => {
+    .option("--require-field <path>", "require a JSON Pointer metadata path; repeat for multiple fields", collectPath, [])
+    .option("--forbid-field <path>", "fail when a JSON Pointer metadata path exists; repeat for multiple fields", collectPath, [])
+    .option("--json").action(async (files: string[], options: {
+      against?: string; failOn?: string; requireField: string[]; forbidField: string[]; json?: boolean;
+    }) => {
       try {
         if ([...files, ...(options.against ? [options.against] : [])].filter(p => p === "-").length > 1)
           throw new Error("stdin may only be read once");
@@ -26,7 +36,10 @@ export function registerSchemaCommand(program: Command) {
         if (gateRules.length > 0 && !options.against) throw new Error("--fail-on requires --against");
         const current = summarizeSchema((await readLogFiles(files)).entries);
         const changes = options.against ? compareSchemas(summarizeSchema((await readLogFiles([options.against])).entries), current) : null;
-        const violations = changes ? schemaGateViolations(changes, gateRules) : [];
+        const violations = [
+          ...(changes ? schemaGateViolations(changes, gateRules) : []),
+          ...schemaPolicyViolations(current, { required: options.requireField, forbidden: options.forbidField }),
+        ];
         if (options.json) console.log(JSON.stringify({ current, changes, violations }, null, 2));
         else {
           console.log("field\ttypes\tpresent\tmissing");
@@ -37,7 +50,7 @@ export function registerSchemaCommand(program: Command) {
             for (const f of changes.changed) console.log("~ " + f.path + (f.typesChanged ? " types" : "") + (f.missingRateChanged ? " missing rate" : ""));
           }
           if (violations.length > 0) {
-            console.error(`schema gate failed (${violations.length} violation${violations.length === 1 ? "" : "s"}):`);
+            console.error(`schema validation failed (${violations.length} violation${violations.length === 1 ? "" : "s"}):`);
             for (const violation of violations) console.error(`- ${violation}`);
           }
         }

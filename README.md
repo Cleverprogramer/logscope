@@ -336,6 +336,7 @@ logscope scan huge.log.gz --groups 100 --level error --grep timeout --after 2026
 # Inspect metadata types and compare with a previous version.
 logscope schema after.jsonl --against before.jsonl --json
 logscope schema after.jsonl --against before.jsonl --fail-on breaking
+logscope schema app.jsonl --require-field /service/name --forbid-field /token
 logscope doctor 'logs/*.log' --stream --samples 3 --json
 
 # Export filtered entries or grouped summaries.
@@ -362,7 +363,9 @@ with `error` giving the maximum overcount.
 Schema paths use JSON Pointer escaping and inspect metadata up to five levels.
 Schema comparisons can use `--fail-on breaking` (removed fields or type
 changes), `--fail-on any`, or a comma-separated set of `added`, `removed`,
-`type-change`, and `missing-rate` rules. A failing gate exits with status 1.
+`type-change`, and `missing-rate` rules. Repeat `--require-field` and
+`--forbid-field` with JSON Pointer paths to validate a log contract without a
+baseline. A failing gate exits with status 1.
 `stats`, `report`, `budget`, `baseline`, `routes`, `services`, `slo`,
 `service-spikes`, `alerts check`, and entry CSV export also accept `--stream`.
 Streaming latency percentiles are approximate; route, time-bucket, and anomaly

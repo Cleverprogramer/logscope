@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareSchemas, schemaGateViolations, summarizeSchema } from "../src/analysis/schema.js";
+import { compareSchemas, schemaGateViolations, schemaPolicyViolations, summarizeSchema } from "../src/analysis/schema.js";
 import type { LogEntry } from "../src/types.js";
 
 const entry = (metadata?: Record<string, unknown>): LogEntry => ({
@@ -39,5 +39,16 @@ test("schema gates can fail on breaking or any changes", () => {
     "changed types for /oldType",
     "changed missing rate for /oldType",
     "changed missing rate for /steady",
+  ]);
+});
+
+test("schema policies require and forbid exact metadata paths", () => {
+  const schema = summarizeSchema([entry({ service: { name: "api" }, token: "secret" })]);
+  expect(schemaPolicyViolations(schema, {
+    required: ["/service/name", "/request/id"],
+    forbidden: ["/token", "/password"],
+  })).toEqual([
+    "missing required field /request/id",
+    "present forbidden field /token",
   ]);
 });
