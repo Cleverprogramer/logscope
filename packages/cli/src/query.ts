@@ -1,7 +1,7 @@
 import { fieldAt } from "./analysis/fields.js";
 import type { LogEntry } from "./types.js";
 
-type Token = { kind: "word" | "string" | "operator" | "open" | "close"; value: string };
+type Token = { kind: "word" | "string" | "operator" | "open" | "close" | "comma"; value: string };
 
 function tokenize(query: string): Token[] {
   const tokens: Token[] = [];
@@ -11,6 +11,7 @@ function tokenize(query: string): Token[] {
     const char = query[i]!;
     if (char === "(") { tokens.push({ kind: "open", value: char }); i++; continue; }
     if (char === ")") { tokens.push({ kind: "close", value: char }); i++; continue; }
+    if (char === ",") { tokens.push({ kind: "comma", value: char }); i++; continue; }
     if (char === '"' || char === "'") {
       const quote = char;
       let value = "";
@@ -34,7 +35,7 @@ function tokenize(query: string): Token[] {
     }
     if ("=><".includes(char)) { tokens.push({ kind: "operator", value: char }); i++; continue; }
     const start = i;
-    while (i < query.length && !/\s|[()=<>!]/.test(query[i]!)) i++;
+    while (i < query.length && !/\s|[(),=<>!]/.test(query[i]!)) i++;
     if (start === i) throw new Error("invalid token in --where near " + query.slice(i, i + 12));
     tokens.push({ kind: "word", value: query.slice(start, i) });
   }
@@ -67,6 +68,13 @@ function compare(actual: unknown, operator: string, expected: unknown): boolean 
   if (operator === "=~") {
     try { return new RegExp(String(expected), "i").test(String(actual)); }
     catch (error) { throw new Error("invalid --where regex: " + (error instanceof Error ? error.message : error)); }
+  }
+  if (operator === "contains" || operator === "not contains") {
+    if (actual === undefined || actual === null) return false;
+    const contains = typeof actual === "string"
+      ? actual.toLowerCase().includes(String(expected).toLowerCase())
+      : Array.isArray(actual) && actual.some(value => compare(value, "=", expected));
+    return operator === "contains" ? contains : !contains;
   }
   if (operator === "=" || operator === "==") {
     if (typeof actual === "string" && typeof expected === "string") return actual.toLowerCase() === expected.toLowerCase();
@@ -102,6 +110,43 @@ export function compileQuery(query: string): (entry: LogEntry) => boolean {
     const field = consume();
     if (!field || field.kind !== "word") throw new Error("expected field name in --where");
     const operator = consume();
+    if (operator?.kind === "word") {
+      let name = operator.value.toLowerCase();
+      if (name === "exists") return entry => valueAt(entry, field.value) !== undefined;
+      if (name === "not") {
+        const next = consume();
+        if (next?.kind !== "word" || !["in", "contains"].includes(next.value.toLowerCase()))
+          throw new Error("expected in or contains after not in --where");
+        name = "not " + next.value.toLowerCase();
+      }
+      if (name === "contains" || name === "not contains") {
+        const value = consume();
+        if (!value || (value.kind !== "word" && value.kind !== "string")) throw new Error("expected value after " + name);
+        const expected = literal(value);
+        return entry => compare(valueAt(entry, field.value), name, expected);
+      }
+      if (name === "in" || name === "not in") {
+        if (peek()?.kind !== "open") throw new Error("expected a parenthesized value list after " + name);
+        consume();
+        const values: unknown[] = [];
+        while (peek() && peek()?.kind !== "close") {
+          const value = consume()!;
+          values.push(literal(value));
+          if (peek()?.kind === "comma") consume();
+          else if (peek()?.kind !== "close") throw new Error("expected comma or ) in --where value list");
+        }
+        if (peek()?.kind !== "close") throw new Error("missing ) in --where value list");
+        consume();
+        if (!values.length) throw new Error("--where in list must not be empty");
+        return entry => {
+          const actual = valueAt(entry, field.value);
+          if (actual === undefined) return false;
+          const found = values.some(expected => compare(actual, "=", expected));
+          return name === "in" ? found : !found;
+        };
+      }
+      throw new Error("unknown operator " + operator.value + " in --where");
+    }
     if (!operator || operator.kind !== "operator") throw new Error("expected comparison after " + field.value);
     const value = consume();
     if (!value) throw new Error("expected value after " + operator.value);
