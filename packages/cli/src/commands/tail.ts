@@ -36,7 +36,7 @@ const ALERT_COOLDOWN_MS = 60_000;
 
 /** Parse one freshly-arrived line, trying both formats before giving up. */
 export function parseArrivedLine(raw: string, line: number): LogEntry {
-  const parsed = parsePlainLine(raw) ?? parseJsonLine(raw);
+  const parsed = parseLog(raw, { startLine: line }).entries[0] ?? parsePlainLine(raw) ?? parseJsonLine(raw);
   if (parsed) return { ...parsed, line };
   return unknownEntry(raw, line);
 }
