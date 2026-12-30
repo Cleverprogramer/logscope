@@ -1,0 +1,20 @@
+import type { Command } from "commander";
+import { DEFAULT_QUERIES_FILE, getQuery, readQueries, removeQuery, saveQuery } from "../saved-queries.js";
+
+export function registerQueryCommand(program: Command): void {
+  const command = program.command("query").description("Manage named log filters");
+  const fail = (error: unknown) => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; };
+  command.command("save <name> <expression>").option("--file <path>", "queries file", DEFAULT_QUERIES_FILE)
+    .option("--replace", "replace an existing query").action(async (name: string, expression: string, options: { file: string; replace?: boolean }) => {
+      try { await saveQuery(options.file, name, expression, options.replace); console.log(`saved ${name}`); } catch (error) { fail(error); }
+    });
+  command.command("list").option("--file <path>", "queries file", DEFAULT_QUERIES_FILE).action(async (options: { file: string }) => {
+    try { console.log(JSON.stringify(await readQueries(options.file, true), null, 2)); } catch (error) { fail(error); }
+  });
+  command.command("show <name>").option("--file <path>", "queries file", DEFAULT_QUERIES_FILE).action(async (name: string, options: { file: string }) => {
+    try { console.log(await getQuery(options.file, name)); } catch (error) { fail(error); }
+  });
+  command.command("remove <name>").option("--file <path>", "queries file", DEFAULT_QUERIES_FILE).action(async (name: string, options: { file: string }) => {
+    try { await removeQuery(options.file, name); } catch (error) { fail(error); }
+  });
+}

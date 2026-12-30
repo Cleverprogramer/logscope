@@ -127,6 +127,7 @@ export function formatEntryJson(entry: {
   raw: string;
   unparsed: boolean;
   metadata?: Record<string, unknown>;
+  source?: string;
 }): string {
   return JSON.stringify({
     line: entry.line,
@@ -134,6 +135,7 @@ export function formatEntryJson(entry: {
     level: entry.level,
     message: entry.message,
     ...(entry.metadata ? { metadata: entry.metadata } : {}),
+    ...(entry.source !== undefined ? { source: entry.source } : {}),
     unparsed: entry.unparsed,
   });
 }

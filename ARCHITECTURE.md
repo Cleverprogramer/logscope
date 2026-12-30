@@ -92,6 +92,11 @@ regex, and relative/absolute time filters combine with AND semantics. Explicit
 CLI flags override values loaded from `.logscoperc`; missing configuration is
 fine, while malformed JSON is a hard error.
 
+`saved-queries.ts` stores named expressions and combines them with explicit
+filters. `timeline.ts` orders entries across sources with untimed entries last.
+`snapshot.ts` captures filtered entries and brief findings in a versioned JSON
+file and restores timestamps when loading it.
+
 `grouping/index.ts` replaces volatile message parts (UUIDs, IPs, hashes,
 quoted strings, and numbers) with placeholders, then keys groups by normalized
 signature plus level. Each group tracks count, representative sample, member

@@ -9,7 +9,9 @@ import { Dashboard } from "../dashboard/Dashboard.js";
 import { expandPaths, excludePaths } from "../reader.js";
 import { parseLog } from "../parser/index.js";
 import { followLines } from "../tailer.js";
-import { parseSince } from "../filter.js";
+import { makeFilter } from "../filter.js";
+import { DEFAULT_QUERIES_FILE, resolveQuery, type QueryOptions } from "../saved-queries.js";
+import { sortTimeline } from "../timeline.js";
 import { parseArrivedLine } from "./tail.js";
 import { getTheme, type DashboardTheme } from "../dashboard/themes.js";
 import { getConfig } from "../config.js";
@@ -19,7 +21,7 @@ import { LiveAlertRuleEvaluator, validateAlertRules, type AlertResult } from "..
 import { retainRecent } from "../dashboard/retention.js";
 import { collectStringOption } from "./option-collectors.js";
 
-export interface DashboardOptions {
+export interface DashboardOptions extends QueryOptions {
   level?: string;
   since?: string;
   grep?: string;
@@ -35,8 +37,6 @@ export interface DashboardOptions {
   maxEntries?: string;
   exclude?: string[];
 }
-
-const LEVEL_ALIASES = ["error", "warn", "warning", "info", "debug", "unknown"];
 
 /**
  * `logscope dashboard <file>` — live-updating full-screen terminal UI.
@@ -63,40 +63,22 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
   const panels = resolvePanels(options.panels !== undefined ? options.panels.split(",").map(p => p.trim()).filter(Boolean) : config.dashboard?.panels);
   if (options.rules && !panels.includes("alerts")) panels.push("alerts");
   activeFilters.push(`theme=${theme.name}`);
-  const levelsWanted = options.level
-    ? new Set(
-        options.level
-          .split(",")
-          .map((l) => l.trim().toLowerCase())
-          .filter((l) => LEVEL_ALIASES.includes(l)),
-      )
-    : null;
-  if (levelsWanted) activeFilters.push(`level=${options.level}`);
+  if (options.level) activeFilters.push(`level=${options.level}`);
   if (options.grep) {
     activeFilters.push(`grep=${options.grep}`);
-    if (!grepRegexSafe(options.grep)) {
-      throw new Error(`Invalid --grep pattern: ${options.grep}`);
-    }
   }
   if (options.since) activeFilters.push(`since=${options.since}`);
+  if (options.query) activeFilters.push(`query=${options.query}`);
+  if (options.where) activeFilters.push(`where=${options.where}`);
   if (options.rules) activeFilters.push(`rules=${options.rules}`);
-
-  const grepRegex = options.grep ? new RegExp(options.grep, "i") : null;
-  const sinceCutoff = options.since ? parseSince(options.since) : null;
-
-  const matches = (entry: { level: string; message: string; raw: string; timestamp: Date | null }) => {
-    if (levelsWanted && !levelsWanted.has(entry.level.toLowerCase())) return false;
-    if (grepRegex && !(grepRegex.test(entry.message) || grepRegex.test(entry.raw))) return false;
-    if (sinceCutoff && (!entry.timestamp || entry.timestamp < sinceCutoff)) return false;
-    return true;
-  };
+  const matches = makeFilter({ ...options, where: await resolveQuery(options) });
 
   // Retain a partial final line for the follower to complete after the snapshot.
   const offsets = contents.map(bytes => options.replay ? bytes.length : bytes.lastIndexOf(10) + 1);
   const allEntries = contents.flatMap((bytes, i) => parseLog(bytes.subarray(0, offsets[i]).toString("utf8")).entries
     .map(entry => ({ ...entry, source: paths[i]! })));
-  const matchingEntries = allEntries.filter(matches);
-  if (paths.length > 1) matchingEntries.sort((a, b) => (a.timestamp?.getTime() ?? Infinity) - (b.timestamp?.getTime() ?? Infinity) || 0);
+  const filtered = allEntries.filter(matches);
+  const matchingEntries = paths.length > 1 ? sortTimeline(filtered) : filtered;
   let entries = retainRecent(matchingEntries, maxEntries);
 
   let alertEvaluator: LiveAlertRuleEvaluator | null = null;
@@ -148,15 +130,6 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
   await follow;
 }
 
-function grepRegexSafe(pattern: string): boolean {
-  try {
-    new RegExp(pattern, "i");
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Register the dashboard subcommand on the CLI program. */
 export function registerDashboardCommand(program: Command): void {
   program
@@ -166,6 +139,9 @@ export function registerDashboardCommand(program: Command): void {
     .option("--level <levels>", 'filter by level(s), e.g. "error,warn"')
     .option("--since <when>", 'only include entries after this time ("30s", "2h", ISO date)')
     .option("--grep <pattern>", "filter by text/regex match")
+    .option("--where <query>", "structured filter expression")
+    .option("--query <name>", "apply a saved query")
+    .option("--queries-file <path>", "saved queries file", DEFAULT_QUERIES_FILE)
     .option("--theme <name>", "color theme: default, dracula, solarized, monokai, nord")
     .option("--panels <names>", "comma-separated dashboard panels: stats,rate,services,alerts,groups,entries")
     .option("--ascii", "use ASCII-only symbols")

@@ -4,7 +4,7 @@ import type { LogEntry, LogLevel } from "../types.js";
 import { groupEntries, type LogGroup } from "../grouping/index.js";
 import { sparkline } from "./sparkline.js";
 import { bucketCounts } from "./series.js";
-import { filterEntries } from "./entries.js";
+import { filterEntries, highlightMatches, nextMatchIndex } from "./entries.js";
 import { ALERT_THRESHOLDS, recentErrorCount } from "./alerts.js";
 import { parseSgrMouse, type MouseEvent } from "./mouse.js";
 import type { DashboardTheme } from "./themes.js";
@@ -137,10 +137,12 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
       return;
     }
     if (searching) {
-      if (key.escape) { setSearching(false); setQuery(""); return; }
+      if (key.escape) { setSearching(false); setQuery(""); setEntryCursor(0); return; }
       if (key.return) { setSearching(false); return; }
-      if (key.backspace || key.delete) { setQuery((q) => q.slice(0, -1)); return; }
-      if (input && input.length === 1 && !key.ctrl && !key.meta) setQuery((q) => q + input);
+      if (key.backspace || key.delete) { setQuery((q) => q.slice(0, -1)); setEntryCursor(0); return; }
+      if (input && !key.ctrl && !key.meta && !key.upArrow && !key.downArrow && !key.leftArrow && !key.rightArrow) {
+        setQuery((q) => q + input.replace(/[\x00-\x1f\x7f]/g, "")); setEntryCursor(0);
+      }
       return;
     }
     if (replayControls) {
@@ -154,6 +156,9 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
     if (input === "a") { setAlertIndex((i) => (i + 1) % ALERT_THRESHOLDS.length); return; }
     if (input === "/") { setBrowser(true); setSearching(true); return; }
     if (browser) {
+      if (query.trim() && (input === "n" || input === "N")) {
+        setEntryCursor(i => nextMatchIndex(i, visibleEntries.length, input === "N")); return;
+      }
       if (key.upArrow) setEntryCursor((i) => Math.max(0, i - 1));
       if (key.downArrow) setEntryCursor((i) => Math.min(Math.max(0, visibleEntries.length - 1), i + 1));
       return;
@@ -273,16 +278,16 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
           </Text>)}
         {fields.length === 0 && <Text dimColor>no metadata fields</Text>}
       </Box>}
-      {browser && panels.includes("entries") && (
+      {browser && (
         <Box flexDirection="column" marginTop={1}>
-          <Text bold>entries <Text dimColor>(↑↓ scroll · / search · e close)</Text></Text>
+          <Text bold>entries <Text dimColor>(↑↓ scroll · / search · n/N matches · e close)</Text></Text>
           {field && <Text dimColor>field: {field.field}={field.value} · f to change</Text>}
           {searching && <Text color="yellow">/{query}▌</Text>}
           {!searching && query && <Text dimColor>filter: /{query}/ ({visibleEntries.length})</Text>}
           {visibleEntries.slice(Math.max(0, entryCursor - 4), entryCursor + 6).map((entry, i) => {
             const actual = Math.max(0, entryCursor - 4) + i;
             return <Text key={`${entry.line}:${actual}`} color={actual === entryCursor ? "cyan" : undefined}>
-              {actual === entryCursor ? "❯ " : "  "}{String(entry.line + 1).padStart(5)} {entry.level.padEnd(7)} {file.includes(", ") && entry.source ? `[${entry.source}] ` : ""}{entry.message}
+              {actual === entryCursor ? "❯ " : "  "}{String(entry.line + 1).padStart(5)} {highlightMatches(entry.level, query).map((part, j) => <Text key={j} bold={part.match} color={part.match ? "yellow" : undefined}>{part.text}</Text>)}{" ".repeat(8 - entry.level.length)}{file.includes(", ") && entry.source ? `[${entry.source}] ` : ""}{highlightMatches(entry.message, query).map((part, j) => <Text key={j} bold={part.match} color={part.match ? "yellow" : undefined}>{part.text}</Text>)}
             </Text>;
           })}
           {visibleEntries.length === 0 && <Text dimColor>no matching entries</Text>}
