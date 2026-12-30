@@ -153,6 +153,7 @@ export async function scanLogs(paths: string[], capacity: number, formatTemplate
 
 export interface StreamOptions {
   groups?: number;
+  maxServices?: number;
   formatTemplate?: string;
   matches?: (entry: LogEntry) => boolean;
   includeServices?: boolean;
@@ -207,6 +208,8 @@ export async function streamSummary(paths: string[], options: StreamOptions = {}
   for (const path of paths) expanded.push(...await expandPaths(path));
   const selected = excludePaths(expanded, options.exclude);
   const capacity = options.groups ?? 100;
+  const maxServices = options.maxServices ?? 10_000;
+  if (!Number.isSafeInteger(maxServices) || maxServices < 1) throw new Error("maximum services must be a positive integer");
   const groups = new BoundedGroups(capacity);
   const levels: Record<LogLevel, number> = { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, UNKNOWN: 0 };
   const histogram = new StreamingHistogram();
@@ -240,7 +243,10 @@ export async function streamSummary(paths: string[], options: StreamOptions = {}
         const source = typeof candidate === "string" && candidate.trim() ? candidate.trim() : "unknown";
         const service = options.serviceMap?.[source] ?? source;
         let row = serviceRows.get(service);
-        if (!row) { row = { lines: 0, errors: 0, latency: new StreamingHistogram() }; serviceRows.set(service, row); }
+        if (!row) {
+          if (serviceRows.size >= maxServices) throw new Error(`service cardinality exceeded --max-services ${maxServices}`);
+          row = { lines: 0, errors: 0, latency: new StreamingHistogram() }; serviceRows.set(service, row);
+        }
         row.lines++;
         if (entry.level === "ERROR") row.errors++;
         for (const duration of durations) row.latency.add(duration);

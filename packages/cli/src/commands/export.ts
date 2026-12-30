@@ -4,9 +4,9 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { readLogFiles } from "../reader.js";
 import { makeFilter, type LevelFilterOptions } from "../filter.js";
-import { entryCsv, entryJsonl, groupCsv, serviceCsv, streamEntryCsv, streamEntryJsonl } from "../csv.js";
+import { entryCsv, entryJsonl, groupCsv, serviceCsv, streamEntryCsv, streamEntryJsonl, streamGroupCsv, streamServiceCsv } from "../csv.js";
 import { redactEntries } from "../redaction.js";
-import { streamEntries } from "../stream.js";
+import { streamEntries, streamSummary } from "../stream.js";
 
 export function registerExportCommand(program: Command) {
   program.command("export").description("Export filtered entries or summaries as CSV")
@@ -18,18 +18,33 @@ export function registerExportCommand(program: Command) {
     .option("--grep <pattern>").option("--after <when>").option("--before <when>")
     .option("--redact", "mask common credentials and email addresses in exported entries")
     .option("--stream", "stream entry CSV with bounded memory")
-    .action(async (files: string[], options: LevelFilterOptions & { kind: string; fields?: string; format: string; o?: string; redact?: boolean; stream?: boolean }) => {
+    .option("--max-groups <n>", "maximum approximate groups retained in stream mode", "100")
+    .option("--max-services <n>", "maximum services retained in stream mode", "10000")
+    .action(async (files: string[], options: LevelFilterOptions & { kind: string; fields?: string; format: string; o?: string; redact?: boolean; stream?: boolean; maxGroups: string; maxServices: string }) => {
       try {
         if (!["entries", "groups", "services"].includes(options.kind)) throw new Error("invalid --kind");
         if (!["csv", "jsonl"].includes(options.format)) throw new Error("invalid --format; choose csv or jsonl");
         if (options.fields && options.kind !== "entries") throw new Error("--fields requires --kind entries");
         if (options.format === "jsonl" && options.kind !== "entries") throw new Error("--format jsonl requires --kind entries");
-        if (options.stream && options.kind !== "entries") throw new Error("--stream currently requires --kind entries");
         if (options.stream) {
-          const fields = options.fields?.split(",").map(f => f.trim());
-          const source = streamEntries(files, { matches: makeFilter(options) });
-          const rows = options.format === "jsonl" ? streamEntryJsonl(source, fields, options.redact)
-            : streamEntryCsv(source, fields, options.redact);
+          const matches = makeFilter(options);
+          let rows: AsyncIterable<string> | Iterable<string>;
+          if (options.kind === "entries") {
+            const fields = options.fields?.split(",").map(f => f.trim());
+            const source = streamEntries(files, { matches });
+            rows = options.format === "jsonl" ? streamEntryJsonl(source, fields, options.redact)
+              : streamEntryCsv(source, fields, options.redact);
+          } else if (options.kind === "groups") {
+            const maxGroups = Number(options.maxGroups);
+            if (!Number.isSafeInteger(maxGroups) || maxGroups < 1) throw new Error("--max-groups must be a positive integer");
+            const summary = await streamSummary(files, { matches, groups: maxGroups });
+            rows = streamGroupCsv(summary.groups);
+          } else {
+            const maxServices = Number(options.maxServices);
+            if (!Number.isSafeInteger(maxServices) || maxServices < 1) throw new Error("--max-services must be a positive integer");
+            const summary = await streamSummary(files, { matches, includeServices: true, maxServices });
+            rows = streamServiceCsv(summary.services);
+          }
           const output = options.o ? createWriteStream(options.o) : process.stdout;
           await pipeline(Readable.from(rows), output, { end: Boolean(options.o) });
           return;

@@ -20,3 +20,14 @@ test("budget returns failure and insufficient exit codes", () => {
   expect(JSON.parse(failed.stdout.toString()).checks[0].status).toBe("fail");
   expect(run(["budget", "-", "--p95-ms", "50", "--min-samples", "3"]).exitCode).toBe(2);
 });
+
+test("stream export supports bounded groups and service summaries", () => {
+  const services = run(["export", "-", "--stream", "--kind", "services"]);
+  expect(services.exitCode).toBe(0);
+  expect(services.stdout.toString()).toContain("service,lines,errors,errorPercent,p95Ms,durationSamples");
+  expect(services.stdout.toString()).toContain("api,1,1,100,25");
+  const groups = run(["export", "-", "--stream", "--kind", "groups", "--max-groups", "2"]);
+  expect(groups.exitCode).toBe(0);
+  expect(groups.stdout.toString()).toContain("level,count_estimate,max_overcount,sample");
+  expect(groups.stdout.toString()).toContain("ERROR,1,0");
+});

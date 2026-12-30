@@ -59,6 +59,7 @@ test("stream summary supplies stats, latency and per-service metrics", async () 
     expect(summary.durations.count).toBe(2);
     expect(summary.services).toEqual([{ service: "api", lines: 2, errors: 1, errorRate: 0.5,
       latency: { count: 2, p50: expect.any(Number), p95: expect.any(Number), p99: expect.any(Number), max: 20 } }]);
+    await expect((await import("../src/stream.js")).streamSummary([file], { includeServices: true, maxServices: 0 })).rejects.toThrow("maximum services");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

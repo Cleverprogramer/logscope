@@ -99,3 +99,15 @@ export function* serviceCsv(entries: LogEntry[]): Generator<string> {
   for (const s of serviceSummaries(entries))
     yield* csvRows([[s.service, s.lines, s.errors, s.errorRate === null ? null : s.errorRate * 100, s.latency.p95, s.latency.count]]);
 }
+
+export function* streamGroupCsv(groups: Array<{ level: string; count: number; error: number; sample: string }>): Generator<string> {
+  yield* csvRows([["level", "count_estimate", "max_overcount", "sample"]]);
+  for (const group of groups) yield* csvRows([[group.level, group.count, group.error, group.sample]]);
+}
+
+export function* streamServiceCsv(services: Array<{ service: string; lines: number; errors: number; errorRate: number | null;
+  latency: { p95: number | null; count: number } }>): Generator<string> {
+  yield* csvRows([["service", "lines", "errors", "errorPercent", "p95Ms", "durationSamples"]]);
+  for (const row of services)
+    yield* csvRows([[row.service, row.lines, row.errors, row.errorRate === null ? null : row.errorRate * 100, row.latency.p95, row.latency.count]]);
+}
