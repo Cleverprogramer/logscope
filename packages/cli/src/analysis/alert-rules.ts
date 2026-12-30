@@ -14,6 +14,50 @@ export interface AlertRule {
 
 export interface AlertResult { name: string; metric: AlertRule["metric"]; value: number | null; threshold: number; triggered: boolean; samples: number }
 
+interface LiveRuleEvent { time: number; level: LogEntry["level"]; message: string; durations: number[] }
+interface LiveRuleState { rule: AlertRule; windowMs: number; events: LiveRuleEvent[]; head: number }
+
+/** Incremental rolling evaluator used by `tail --rules`; retains only active windows. */
+export class LiveAlertRuleEvaluator {
+  private latest = -Infinity;
+  private states: LiveRuleState[];
+
+  constructor(rules: AlertRule[]) {
+    this.states = rules.map(rule => ({ rule, windowMs: parseDurationMs(rule.window)!, events: [], head: 0 }));
+  }
+
+  push(entry: LogEntry, arrivalTime = Date.now()): AlertResult[] {
+    const time = entry.timestamp?.getTime() ?? arrivalTime;
+    this.latest = Math.max(this.latest, time);
+    for (const state of this.states) {
+      const cutoff = this.latest - state.windowMs;
+      while (state.head < state.events.length && state.events[state.head]!.time < cutoff) state.head++;
+      if (time >= cutoff && (!state.rule.level || entry.level === state.rule.level) &&
+          (!state.rule.contains || entry.message.includes(state.rule.contains))) {
+        state.events.push({ time, level: entry.level, message: entry.message, durations: extractDurations(entry.message) });
+      }
+      if (state.head > 1024 && state.head * 2 > state.events.length) {
+        state.events = state.events.slice(state.head);
+        state.head = 0;
+      }
+    }
+    return this.results();
+  }
+
+  results(): AlertResult[] {
+    return this.states.map(({ rule, events, head }) => {
+      const active = events.slice(head);
+      const errors = active.reduce((count, event) => count + Number(event.level === "ERROR"), 0);
+      const samples = active.length;
+      const value = rule.metric === "errors" ? errors : rule.metric === "errorRate"
+        ? (samples ? errors / samples : null)
+        : summarize(active.flatMap(event => event.durations)).p95;
+      return { name: rule.name, metric: rule.metric, value, threshold: rule.threshold,
+        triggered: value !== null && value >= rule.threshold, samples };
+    });
+  }
+}
+
 export function validateAlertRules(value: unknown): AlertRule[] {
   if (!Array.isArray(value) || value.length === 0) throw new Error("alert rules must be a non-empty JSON array");
   const allowed = new Set(["ERROR", "WARN", "INFO", "DEBUG", "UNKNOWN"]);

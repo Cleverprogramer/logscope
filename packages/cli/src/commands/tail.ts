@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import chalk from "chalk";
+import { readFile } from "node:fs/promises";
 import { parseLog, isContinuation } from "../parser/index.js";
 import { parsePlainLine, unknownEntry } from "../parser/plain.js";
 import { parseJsonLine } from "../parser/json.js";
@@ -9,6 +10,7 @@ import { assertTimeZone, formatEntry, formatEntryJson } from "../format.js";
 import { painter } from "../color.js";
 import { ringBell, sendNotification } from "../notify.js";
 import { setAsciiMode, symbol } from "../symbols.js";
+import { LiveAlertRuleEvaluator, validateAlertRules, type AlertResult } from "../analysis/alert-rules.js";
 
 export interface TailOptions {
   /** Start by showing the last N existing lines (tail -n behavior). */
@@ -17,6 +19,8 @@ export interface TailOptions {
   pollMs?: string;
   /** Alert when ≥ N ERROR entries arrive within any rolling 60s window. */
   alertRate?: string;
+  /** JSON alert-rule file to evaluate against the live rolling window. */
+  rules?: string;
   /** IANA timezone for displayed timestamps. */
   tz?: string;
   /** Output format: "text" (default) or "jsonl". */
@@ -59,8 +63,15 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
   const tz = options.tz ? assertTimeZone(options.tz) : undefined;
   const jsonl = options.out === "jsonl";
   let lastEntry: LogEntry | null = initial.entries.length > 0 ? initial.entries[initial.entries.length - 1]! : null;
+  let ruleEvaluator: LiveAlertRuleEvaluator | null = null;
+  if (options.rules) {
+    const rules = validateAlertRules(JSON.parse(await readFile(options.rules, "utf8")));
+    ruleEvaluator = new LiveAlertRuleEvaluator(rules);
+    for (const entry of initial.entries) ruleEvaluator.push(entry);
+  }
 
   console.log(chalk.dim(`── tailing ${file} (ctrl+c to stop) ──`));
+  if (ruleEvaluator) printTriggeredRules(ruleEvaluator.results(), file, options.notify);
 
   for (const entry of backLines ? initial.entries.slice(-backLines) : []) {
     console.log(jsonl ? formatEntryJson(entry) : formatEntry(entry, tz, { icons: options.icons, timeFormat: options.timeFormat, mode: options.compact ? "compact" : options.verbose ? "verbose" : undefined }));
@@ -102,6 +113,7 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
       console.log(jsonl ? formatEntryJson(entry) : formatEntry(entry, tz, { icons: options.icons, timeFormat: options.timeFormat, mode: options.compact ? "compact" : options.verbose ? "verbose" : undefined }));
       seenCount += 1;
       if (!entry.unparsed) lastEntry = entry;
+      if (ruleEvaluator) printTriggeredRules(ruleEvaluator.push(entry), file, options.notify);
       if (entry.level === "ERROR") {
         errorCount += 1;
         recentErrorTimes.push(Date.now());
@@ -132,6 +144,16 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
         }
       }
     }
+  }
+}
+
+function printTriggeredRules(results: AlertResult[], file: string, notify = false): void {
+  for (const result of results) {
+    if (!result.triggered) continue;
+    const detail = `${result.metric}=${result.value} threshold=${result.threshold} samples=${result.samples}`;
+    ringBell();
+    console.log(chalk.bgRed.white.bold(` ⚠ ALERT: ${result.name} · ${detail} `));
+    if (notify) sendNotification(`logscope: ${result.name}`, `${detail} while tailing ${file}`);
   }
 }
 
@@ -169,6 +191,7 @@ export function registerTailCommand(program: Command): void {
       "--alert-rate <count>",
       "alert when this many ERRORs arrive within a rolling 60s window",
     )
+    .option("--rules <path>", "evaluate a JSON alert-rules file while following")
     .option("--tz <zone>", "display timestamps in an IANA timezone, e.g. America/New_York")
     .option("--out <format>", 'output format: "text" (default) or "jsonl"')
     .option("--notify", "send OS notifications when alerts fire")
