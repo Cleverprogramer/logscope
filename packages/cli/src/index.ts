@@ -27,6 +27,8 @@ import { registerWorkspaceCommand } from "./commands/workspace.js";
 
 import { registerBudgetCommand } from "./commands/budget.js";
 
+import { registerServicesCommand } from "./commands/services.js";
+
 const program = new Command();
 
 program
@@ -54,6 +56,7 @@ registerTraceCommand(program);
 registerMetricsCommand(program);
 registerBaselineCommand(program);
 registerBudgetCommand(program);
+registerServicesCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
