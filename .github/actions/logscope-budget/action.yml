@@ -1,0 +1,45 @@
+name: Logscope performance budget
+description: Compare two log captures and fail the workflow when a configured regression budget is exceeded.
+inputs:
+  before:
+    description: Path to the baseline log capture
+    required: true
+  after:
+    description: Path to the candidate log capture
+    required: true
+  p95-increase:
+    description: Maximum allowed relative p95 increase in percent
+    required: false
+    default: "20"
+  error-increase:
+    description: Maximum allowed error rate increase in percentage points
+    required: false
+    default: "1"
+  min-samples:
+    description: Minimum duration and entry samples required in each capture
+    required: false
+    default: "1"
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.4.2
+    - name: Install Logscope dependencies
+      shell: bash
+      run: bun install --frozen-lockfile
+    - name: Check performance budgets
+      shell: bash
+      env:
+        LOGSCOPE_BEFORE: ${{ inputs.before }}
+        LOGSCOPE_AFTER: ${{ inputs.after }}
+        LOGSCOPE_P95_INCREASE: ${{ inputs.p95-increase }}
+        LOGSCOPE_ERROR_INCREASE: ${{ inputs.error-increase }}
+        LOGSCOPE_MIN_SAMPLES: ${{ inputs.min-samples }}
+      run: >-
+        bun run packages/cli/src/index.ts regression
+        "$LOGSCOPE_BEFORE" "$LOGSCOPE_AFTER"
+        --p95-increase "$LOGSCOPE_P95_INCREASE"
+        --error-increase "$LOGSCOPE_ERROR_INCREASE"
+        --min-samples "$LOGSCOPE_MIN_SAMPLES"
+        --json
