@@ -16,6 +16,7 @@ const CURRENT_COMMANDS = [
   "brief",
   "trace",
   "metrics",
+  "timeseries",
   "latency",
   "advise",
   "explain",
