@@ -232,3 +232,24 @@ function extractStreamDurations(entry: LogEntry): number[] {
   }
   return found;
 }
+
+async function* zstdChunks(path: string): AsyncGenerator<Uint8Array> {
+  let process: ReturnType<typeof Bun.spawn>;
+  try {
+    process = Bun.spawn(["zstd", "--quiet", "--decompress", "--stdout", path], {
+      stdout: "pipe", stderr: "pipe",
+    });
+  } catch {
+    throw new Error("streaming zstd requires the zstd command line tool");
+  }
+  const errorOutput = process.stderr.text();
+  try {
+    for await (const chunk of process.stdout) yield chunk;
+    const status = await process.exited;
+    const detail = (await errorOutput).trim();
+    if (status !== 0) throw new Error("could not stream zstd file " + path + (detail ? ": " + detail : ""));
+  } finally {
+    if (process.exitCode === null) process.kill();
+    await process.exited;
+  }
+}

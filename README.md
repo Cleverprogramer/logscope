@@ -323,9 +323,9 @@ duration in the message. Error rates use all entries, including unparsed lines, 
 Regression returns 1 for a regression and 2 for insufficient data or invalid
 input. Use `--no-latency` or `--no-errors` to skip a regression check.
 
-`scan` supports plain text, gzip and stdin. It caps physical lines and tracks
+`scan` supports plain text, gzip, streaming zstd through the zstd command line tool, and stdin. It caps physical lines and tracks
 at most `--groups` message signatures. Its group counts are upper estimates,
-with `error` giving the maximum overcount. Streaming zstd is unavailable.
+with `error` giving the maximum overcount.
 Schema paths use JSON Pointer escaping and inspect metadata up to five levels.
 
 ## Replay annotations and parser presets

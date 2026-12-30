@@ -61,3 +61,19 @@ test("stream summary supplies stats, latency and per-service metrics", async () 
       latency: { count: 2, p50: expect.any(Number), p95: expect.any(Number), p99: expect.any(Number), max: 20 } }]);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("zstd stream emits decompressed log lines when the zstd tool is installed", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-zstd-stream-"));
+  const file = join(dir, "events.log.zst");
+  try {
+    await writeFile(file, Bun.zstdCompressSync(Buffer.from("2026-01-01T00:00:00Z ERROR broken\n")));
+    const version = Bun.spawnSync(["zstd", "--version"], { stdout: "ignore", stderr: "ignore" });
+    if (version.exitCode !== 0) return;
+    const result = await scanLogs([file], 2);
+    expect(result.levels.ERROR).toBe(1);
+    expect(result.lines).toBe(1);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
