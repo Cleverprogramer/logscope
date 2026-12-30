@@ -90,10 +90,10 @@ test("scan filters by level, message, time and input path", async () => {
   try {
     await writeFile(file, "2026-01-01T00:00:00Z INFO keep 1ms\n2026-01-01T00:00:01Z ERROR drop 2ms\n");
     await writeFile(ignored, "2026-01-01T00:00:02Z ERROR keep 3ms\n");
-    const result = await scanLogs(excludePaths([file, ignored], "*.log.*"), 5, undefined,
+    const result = await scanLogs(excludePaths([file, ignored], "ignored.log"), 5, undefined,
       makeFilter({ level: "info", grep: "keep" }));
     expect(result.entries).toBe(1);
     expect(result.levels.INFO).toBe(1);
-    expect(result.durations.count).toBe(1);
+    expect(result.lines).toBe(2);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

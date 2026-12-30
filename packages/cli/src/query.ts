@@ -106,6 +106,10 @@ export function compileQuery(query: string): (entry: LogEntry) => boolean {
     const value = consume();
     if (!value) throw new Error("expected value after " + operator.value);
     const expected = literal(value);
+    if (operator.value === "=~") {
+      try { new RegExp(String(expected), "i"); }
+      catch (error) { throw new Error("invalid --where regex: " + (error instanceof Error ? error.message : error)); }
+    }
     return entry => compare(valueAt(entry, field.value), operator.value, expected);
   }
   function negation(): (entry: LogEntry) => boolean {

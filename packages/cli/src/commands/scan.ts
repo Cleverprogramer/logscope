@@ -1,5 +1,6 @@
 import type { Command } from "commander";
-import { expandPaths, excludePaths } from "../reader.js";\nimport { makeFilter, type LevelFilterOptions } from "../filter.js";
+import { expandPaths, excludePaths } from "../reader.js";
+import { makeFilter, type LevelFilterOptions } from "../filter.js";
 import { scanLogs } from "../stream.js";
 
 export function registerScanCommand(program: Command) {
@@ -22,4 +23,9 @@ export function registerScanCommand(program: Command) {
         }
       } catch (error) { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; }
     });
+}
+
+function collect(value: string, previous: string[]): string[] {
+  previous.push(value);
+  return previous;
 }
