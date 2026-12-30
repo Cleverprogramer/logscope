@@ -43,6 +43,8 @@ import { registerPresetCommand } from "./commands/preset.js";
 import { DEFAULT_PRESETS_FILE, getPreset } from "./presets.js";
 import { setDefaultFormat } from "./parser/index.js";
 
+import { registerDoctorCommand } from "./commands/doctor.js";
+
 const program = new Command();
 
 program
@@ -83,6 +85,7 @@ registerAnnotationCommand(program);
 registerExportCommand(program);
 registerRegressionCommand(program);
 registerPresetCommand(program);
+registerDoctorCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
