@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { renderReportBundle, type ReportComparison } from "./report-bundle.js";
 import { readLogFiles } from "../reader.js";
 import { makeFilter } from "../filter.js";
-import { computeStats, summarizeStats } from "./stats.js";
+import { computeStats, computeStreamStats, summarizeStats } from "./stats.js";
 import { renderHtmlReport, renderMarkdownReport, type ReportOptions } from "./report.js";
 import { performanceSummary } from "../analysis/performance.js";
 
@@ -45,7 +45,7 @@ export async function reportCommand(
     }
     content = renderReportBundle(title, summarizeStats(entries, options), entries, comparison);
   } else {
-    const report = await computeStats(files, options);
+    const report = options.stream ? await computeStreamStats(files, options) : await computeStats(files, options);
     content = markdown ? renderMarkdownReport(title, report) : renderHtmlReport(title, report);
   }
 
@@ -72,6 +72,7 @@ export function registerReportCommand(program: Command): void {
     .option("--after <when>", 'window lower bound ("30s", "2h", ISO date)')
     .option("--before <when>", 'window upper bound ("30s", "2h", ISO date)')
     .option("--top <n>", "max message groups to show", "10")
+    .option("--stream", "generate the summary with bounded memory and approximate groups")
     .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collect, [])
     .action(async (files: string[], options: ReportCommandOptions) => {
       try {

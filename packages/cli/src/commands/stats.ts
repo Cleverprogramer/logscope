@@ -38,7 +38,7 @@ export interface StatsReport {
  */
 export async function computeStreamStats(files: string[], options: StatsOptions): Promise<StatsReport> {
   const predicate = makeFilter(options);
-  const result = await streamSummary(files, { groups: Math.max(100, Number.parseInt(options.top ?? "10", 10) || 10), matches: predicate });
+  const result = await streamSummary(files, { groups: Math.max(100, Number.parseInt(options.top ?? "10", 10) || 10), matches: predicate, exclude: options.exclude });
   const top = Number.parseInt(options.top ?? "10", 10);
   return { totalLines: result.totalLines, unparsedLines: result.unparsedLines, levels: result.levels,
     timeRange: { first: result.first, last: result.last },

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { evaluateAlertRules, validateAlertRules } from "../src/analysis/alert-rules.js";
+import { evaluateAlertRules, streamEvaluateAlertRules, validateAlertRules } from "../src/analysis/alert-rules.js";
 import type { LogEntry } from "../src/types.js";
 
 const entry = (minute: number, level: LogEntry["level"], message: string): LogEntry => ({ line: minute, raw: message, message,
@@ -14,4 +14,25 @@ test("alert rules check recent errors and latency thresholds", () => {
 test("alert rules reject malformed configuration", () => {
   expect(() => validateAlertRules([])).toThrow("non-empty");
   expect(() => validateAlertRules([{ name: "bad", metric: "unknown", threshold: 1, window: "5m" }])).toThrow("invalid metric");
+});
+
+test("streaming alert evaluation matches batch rule results", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-alert-stream-"));
+  const file = join(dir, "events.log");
+  try {
+    const data = "2025-01-01T00:00:00Z INFO ok 10ms\n2025-01-01T00:01:00Z ERROR bad 100ms\n";
+    await writeFile(file, data);
+    const rules = validateAlertRules([{ name: "errors", metric: "errors", threshold: 1, window: "5m" },
+      { name: "latency", metric: "p95Ms", threshold: 50, window: "5m" }]);
+    const streamed = await streamEvaluateAlertRules([file], rules);
+    const batch = evaluateAlertRules([
+      { line: 0, raw: "", message: "ok 10ms", level: "INFO", timestamp: new Date("2025-01-01T00:00:00Z"), unparsed: false },
+      { line: 1, raw: "", message: "bad 100ms", level: "ERROR", timestamp: new Date("2025-01-01T00:01:00Z"), unparsed: false },
+    ], rules);
+    expect(streamed.map(row => [row.name, row.triggered, row.samples])).toEqual(batch.map(row => [row.name, row.triggered, row.samples]));
+    expect(streamed[1]?.value).toBeGreaterThanOrEqual(100);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

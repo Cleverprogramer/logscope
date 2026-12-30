@@ -44,7 +44,11 @@ export function detectSpikes(
     const idx = Math.min(bucketCount - 1, Math.floor((t - min) / bucketMs));
     counts[idx] = (counts[idx] ?? 0) + 1;
   }
+  return detectSpikesFromBuckets(counts, min, bucketMs, sensitivity);
+}
 
+export function detectSpikesFromBuckets(counts: number[], start: number, bucketMs: number, sensitivity = 3): Spike[] {
+  if (counts.length < 4 || !Number.isFinite(start) || !Number.isFinite(bucketMs) || bucketMs <= 0) return [];
   const med = median(counts);
   const deviations = counts.map((c) => Math.abs(c - med));
   const mad = median(deviations);
@@ -53,14 +57,14 @@ export function detectSpikes(
   const scale = mad === 0 ? null : 1.4826 * mad;
 
   const spikes: Spike[] = [];
-  for (let i = 0; i < bucketCount; i++) {
+  for (let i = 0; i < counts.length; i++) {
     const count = counts[i]!;
     if (count === 0) continue;
     const score = scale === null ? (count > med ? Infinity : 0) : (count - med) / scale;
     if (score >= sensitivity) {
       spikes.push({
-        from: new Date(min + i * bucketMs),
-        to: new Date(min + (i + 1) * bucketMs),
+        from: new Date(start + i * bucketMs),
+        to: new Date(start + (i + 1) * bucketMs),
         count,
         score: Number.isFinite(score) ? Number(score.toFixed(2)) : Infinity,
       });

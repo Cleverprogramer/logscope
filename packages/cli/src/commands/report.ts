@@ -11,6 +11,7 @@ export interface ReportOptions {
   /** Window upper bound, same semantics as --since. */
   before?: string;
   top?: string;
+  stream?: boolean;
 }
 
 function escapeHtml(text: string): string {
