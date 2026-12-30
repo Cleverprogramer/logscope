@@ -344,6 +344,7 @@ logscope export huge.log --kind services --stream --max-services 500 > services.
 
 # Build fixed time buckets for dashboard or incident tooling.
 logscope timeseries huge.log --interval 5m --stream --json
+logscope timeseries huge.log --interval 5m --by service --stream --json
 ```
 
 Budget and regression checks use one duration per entry, preferring numeric

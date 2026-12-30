@@ -33,3 +33,30 @@ test("streaming time buckets match batch values and enforce memory cap", async (
     await expect(streamTimeBuckets([file], 60_000, 1)).rejects.toThrow("bucket limit");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("dimensioned time buckets match batch and streaming service, route and status groups", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-dimensioned-timeseries-"));
+  const file = join(dir, "events.jsonl");
+  const rows = [
+    { timestamp: "2025-01-01T00:00:05Z", level: "info", message: "GET /users/1 10ms", service: "api", status_code: 200 },
+    { timestamp: "2025-01-01T00:00:10Z", level: "error", message: "GET /users/2 20ms", service: "worker", status_code: 500 },
+    { timestamp: "2025-01-01T00:00:20Z", level: "warn", message: "GET /health 5ms", service: "api", status_code: 503 },
+  ];
+  const data = rows.map(row => JSON.stringify(row)).join("\n");
+  const batchEntries = rows.map((row, line) => ({ line, raw: JSON.stringify(row), message: row.message,
+    level: row.level.toUpperCase() as LogEntry["level"], timestamp: new Date(row.timestamp),
+    metadata: { service: row.service, status_code: row.status_code }, unparsed: false }));
+  try {
+    await writeFile(file, data);
+    for (const by of ["service", "route", "status"] as const) {
+      const batch = timeBuckets(batchEntries, 60_000, 10, { by });
+      const streamed = await streamTimeBuckets([file], 60_000, 10, undefined, { by });
+      expect(streamed.map(row => [row.dimension, row.lines, row.errors]))
+        .toEqual(batch.map(row => [row.dimension, row.lines, row.errors]));
+    }
+    await expect(streamTimeBuckets([file], 60_000, 1, undefined, { by: "service" })).rejects.toThrow("bucket limit");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
