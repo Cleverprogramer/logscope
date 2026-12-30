@@ -48,6 +48,7 @@ import { registerRoutesCommand } from "./commands/routes.js";
 import { registerSloCommand } from "./commands/slo.js";
 import { registerAlertsCommand } from "./commands/alerts.js";
 import { registerServiceSpikesCommand } from "./commands/service-spikes.js";
+import { registerReleaseCompareCommand } from "./commands/release-compare.js";
 
 const program = new Command();
 
@@ -94,6 +95,7 @@ registerRoutesCommand(program);
 registerSloCommand(program);
 registerAlertsCommand(program);
 registerServiceSpikesCommand(program);
+registerReleaseCompareCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
