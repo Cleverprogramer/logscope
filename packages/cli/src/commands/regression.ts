@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { readLogFiles } from "../reader.js";
 import { compareDimensionPerformance, comparePerformance, regressionExitCode, type RegressionDimension } from "../analysis/regression.js";
+import { collectStringOption } from "./option-collectors.js";
 
 export function registerRegressionCommand(program: Command) {
   program.command("regression").description("Compare release performance against a baseline")
@@ -10,13 +11,14 @@ export function registerRegressionCommand(program: Command) {
     .option("--no-latency", "skip the latency check").option("--no-errors", "skip the error rate check")
     .option("--min-samples <n>", "minimum samples in each input", "1").option("--json")
     .option("--by <dimension>", "compare each service or normalized route independently")
+    .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collectStringOption, [])
     .action(async (before: string, after: string, options: {
-      p95Increase: string; errorIncrease: string; latency: boolean; errors: boolean; minSamples: string; json?: boolean; by?: string;
+      p95Increase: string; errorIncrease: string; latency: boolean; errors: boolean; minSamples: string; json?: boolean; by?: string; exclude: string[];
     }) => {
       try {
         if (before === "-" && after === "-") throw new Error("stdin may only be read once");
         if (options.by !== undefined && options.by !== "service" && options.by !== "route") throw new Error("--by must be service or route");
-        const a = await readLogFiles([before]), b = await readLogFiles([after]);
+        const a = await readLogFiles([before], { exclude: options.exclude }), b = await readLogFiles([after], { exclude: options.exclude });
         const numeric = (v: string) => v.trim() ? Number(v) : NaN;
         const limits = {
           p95Increase: options.latency ? numeric(options.p95Increase) : undefined,

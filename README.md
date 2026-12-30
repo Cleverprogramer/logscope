@@ -82,7 +82,7 @@ the asset with `bun run demo:gif`.
 | `source` | Stream Kubernetes or systemd journal logs | `logscope source journal --unit api.service -f` |
 
 All file-taking commands accept multiple paths and shell globs where shown;
-`-` reads stdin. Most multi-file analysis commands also accept repeated or
+`-` reads stdin. File-based commands accept repeated or
 comma-separated `--exclude <glob>` patterns, matching either the expanded path
 or its basename. Input files can mix plain-text and JSONL records. Unparseable
 lines are retained as `UNKNOWN` entries so one bad line never aborts a run.
@@ -350,6 +350,7 @@ logscope export huge.log --kind services --stream --max-services 500 > services.
 # Build fixed time buckets for dashboard or incident tooling.
 logscope timeseries huge.log --interval 5m --stream --json
 logscope timeseries huge.log --interval 5m --by service --stream --json
+logscope routes 'logs/*.jsonl' --stream --exclude '*debug*' --json
 ```
 
 Budget and regression checks use one duration per entry, preferring numeric

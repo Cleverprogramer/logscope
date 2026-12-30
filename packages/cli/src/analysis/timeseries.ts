@@ -75,10 +75,11 @@ export function timeBuckets(entries: LogEntry[], intervalMs: number, maxBuckets 
 
 /** Stream fixed time buckets while retaining only the configured bucket/dimension cap. */
 export async function streamTimeBuckets(paths: string[], intervalMs: number, maxBuckets = 100_000,
-  matches?: (entry: LogEntry) => boolean, options: TimeSeriesOptions = {}): Promise<TimeBucket[]> {
+  matches?: (entry: LogEntry) => boolean, options: TimeSeriesOptions = {},
+  exclude?: string | string[]): Promise<TimeBucket[]> {
   validate(intervalMs, maxBuckets);
   const rows = new Map<string, BucketState>();
-  for await (const entry of streamEntries(paths, { matches }))
+  for await (const entry of streamEntries(paths, { matches, exclude }))
     addToBuckets(rows, entry, intervalMs, maxBuckets, options, extractStreamDurations(entry).slice(0, 1));
   return finishBuckets(rows, intervalMs);
 }

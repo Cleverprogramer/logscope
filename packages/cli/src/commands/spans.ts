@@ -1,13 +1,15 @@
 import type { Command } from "commander";
 import { readLogFiles } from "../reader.js";
 import { buildSpanTraces, type SpanNode } from "../analysis/spans.js";
+import { collectStringOption } from "./option-collectors.js";
 
 export function registerSpansCommand(program: Command) {
   program.command("spans").description("Read OpenTelemetry span IDs and parent relationships from logs")
     .argument("<files...>").option("--trace <id>", "show one trace ID").option("--json", "print JSON")
-    .action(async (files: string[], options: { trace?: string; json?: boolean }) => {
+    .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collectStringOption, [])
+    .action(async (files: string[], options: { trace?: string; json?: boolean; exclude: string[] }) => {
       try {
-        const traces = buildSpanTraces((await readLogFiles(files)).entries, options.trace);
+        const traces = buildSpanTraces((await readLogFiles(files, { exclude: options.exclude })).entries, options.trace);
         if (options.json) console.log(JSON.stringify(traces, null, 2));
         else if (!traces.length) console.log("no OpenTelemetry spans found");
         else for (const trace of traces) {

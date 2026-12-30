@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { readLogFiles } from "../reader.js";
 import { compareSchemas, schemaGateViolations, schemaPolicyViolations, summarizeSchema, type SchemaGateRule } from "../analysis/schema.js";
+import { collectStringOption } from "./option-collectors.js";
 
 const GATE_RULES = new Set<SchemaGateRule>(["any", "breaking", "added", "removed", "type-change", "missing-rate"]);
 
@@ -26,16 +27,17 @@ export function registerSchemaCommand(program: Command) {
     .option("--fail-on <changes>", "fail CI on any, breaking, added, removed, type-change, or missing-rate changes")
     .option("--require-field <path>", "require a JSON Pointer metadata path; repeat for multiple fields", collectPath, [])
     .option("--forbid-field <path>", "fail when a JSON Pointer metadata path exists; repeat for multiple fields", collectPath, [])
+    .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collectStringOption, [])
     .option("--json").action(async (files: string[], options: {
-      against?: string; failOn?: string; requireField: string[]; forbidField: string[]; json?: boolean;
+      against?: string; failOn?: string; requireField: string[]; forbidField: string[]; exclude: string[]; json?: boolean;
     }) => {
       try {
         if ([...files, ...(options.against ? [options.against] : [])].filter(p => p === "-").length > 1)
           throw new Error("stdin may only be read once");
         const gateRules = parseGateRules(options.failOn);
         if (gateRules.length > 0 && !options.against) throw new Error("--fail-on requires --against");
-        const current = summarizeSchema((await readLogFiles(files)).entries);
-        const changes = options.against ? compareSchemas(summarizeSchema((await readLogFiles([options.against])).entries), current) : null;
+        const current = summarizeSchema((await readLogFiles(files, { exclude: options.exclude })).entries);
+        const changes = options.against ? compareSchemas(summarizeSchema((await readLogFiles([options.against], { exclude: options.exclude })).entries), current) : null;
         const violations = [
           ...(changes ? schemaGateViolations(changes, gateRules) : []),
           ...schemaPolicyViolations(current, { required: options.requireField, forbidden: options.forbidField }),

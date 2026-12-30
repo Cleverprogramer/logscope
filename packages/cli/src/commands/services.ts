@@ -4,6 +4,7 @@ import { makeFilter, type LevelFilterOptions } from "../filter.js";
 import { streamSummary } from "../stream.js";
 import { serviceSummaries } from "../analysis/performance.js";
 import { readFile } from "node:fs/promises";
+import { collectStringOption } from "./option-collectors.js";
 
 export async function readServiceMap(path?: string): Promise<Record<string, string>> {
   if (!path) return {};
@@ -22,12 +23,13 @@ export function registerServicesCommand(program: Command) {
     .option("--level <levels>").option("--where <query>", "structured filter expression")
     .option("--grep <pattern>").option("--after <when>").option("--before <when>")
     .option("--json").option("--stream", "process logs with bounded memory")
-    .action(async (files: string[], options: LevelFilterOptions & { field?: string; map?: string; json?: boolean; stream?: boolean }) => {
+    .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collectStringOption, [])
+    .action(async (files: string[], options: LevelFilterOptions & { field?: string; map?: string; json?: boolean; stream?: boolean; exclude: string[] }) => {
       try {
         const serviceMap = await readServiceMap(options.map);
         const rows = options.stream
-          ? (await streamSummary(files, { matches: makeFilter(options), includeServices: true, serviceField: options.field, serviceMap })).services
-          : serviceSummaries((await readLogFiles(files)).entries.filter(makeFilter(options)), options.field, serviceMap);
+          ? (await streamSummary(files, { matches: makeFilter(options), includeServices: true, serviceField: options.field, serviceMap, exclude: options.exclude })).services
+          : serviceSummaries((await readLogFiles(files, { exclude: options.exclude })).entries.filter(makeFilter(options)), options.field, serviceMap);
         if (options.json) console.log(JSON.stringify(rows, null, 2));
         else {
           console.log("service\tlines\terrors\terror %\tp95 ms\tdurations");

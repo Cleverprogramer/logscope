@@ -65,10 +65,10 @@ export function routeBreakdowns(entries: LogEntry[], options: RouteBreakdownOpti
 
 /** Bounded-memory route summaries; fail clearly if route cardinality exceeds the configured cap. */
 export async function streamRouteSummaries(paths: string[], field?: string, maxRoutes = 10_000,
-  matches?: (entry: LogEntry) => boolean) {
+  matches?: (entry: LogEntry) => boolean, exclude?: string | string[]) {
   if (!Number.isSafeInteger(maxRoutes) || maxRoutes < 1) throw new Error("max routes must be a positive integer");
   const groups = new Map<string, { lines: number; errors: number; latency: StreamingHistogram }>();
-  for await (const entry of streamEntries(paths, { matches })) {
+  for await (const entry of streamEntries(paths, { matches, exclude })) {
     const route = routeFor(entry, field);
     if (!route) continue;
     let row = groups.get(route);
@@ -88,10 +88,10 @@ export async function streamRouteSummaries(paths: string[], field?: string, maxR
 
 /** Bounded-memory route breakdown by optional service and response status. */
 export async function streamRouteBreakdowns(paths: string[], options: RouteBreakdownOptions = {}, maxRoutes = 10_000,
-  matches?: (entry: LogEntry) => boolean) {
+  matches?: (entry: LogEntry) => boolean, exclude?: string | string[]) {
   if (!Number.isSafeInteger(maxRoutes) || maxRoutes < 1) throw new Error("max routes must be a positive integer");
   const groups = new Map<string, { service: string; route: string; status: string; lines: number; errors: number; latency: StreamingHistogram }>();
-  for await (const entry of streamEntries(paths, { matches })) {
+  for await (const entry of streamEntries(paths, { matches, exclude })) {
     const route = routeFor(entry, options.routeField);
     if (!route) continue;
     const service = options.byService ? dimension(entry, options.serviceField, SERVICE_FIELDS) : "all";

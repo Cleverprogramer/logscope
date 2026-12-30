@@ -136,13 +136,14 @@ export function evaluateAlertRules(entries: LogEntry[], rules: AlertRule[]): Ale
 }
 
 /** Two-pass rules evaluation; only counters and histogram bins stay in memory. */
-export async function streamEvaluateAlertRules(paths: string[], rules: AlertRule[], matches?: (entry: LogEntry) => boolean): Promise<AlertResult[]> {
+export async function streamEvaluateAlertRules(paths: string[], rules: AlertRule[], matches?: (entry: LogEntry) => boolean,
+  exclude?: string | string[]): Promise<AlertResult[]> {
   const ruleMatches = rules.map(ruleMatcher);
   let latest: number | null = null;
-  for await (const entry of streamEntries(paths, { matches }))
+  for await (const entry of streamEntries(paths, { matches, exclude }))
     if (entry.timestamp) latest = Math.max(latest ?? -Infinity, entry.timestamp.getTime());
   const accumulators = rules.map(() => ({ samples: 0, errors: 0, durations: new StreamingHistogram() }));
-  for await (const entry of streamEntries(paths, { matches })) {
+  for await (const entry of streamEntries(paths, { matches, exclude })) {
     if (!entry.timestamp || latest === null) continue;
     for (let i = 0; i < rules.length; i++) {
       const rule = rules[i]!;

@@ -75,15 +75,16 @@ function approximateGroups(row: StreamWindowAggregate): LogGroup[] {
 }
 
 /** Two-pass baseline comparison with bounded approximate message groups. */
-export async function streamCompareBaseline(paths: string[], windowMs: number, matches?: (entry: LogEntry) => boolean) {
+export async function streamCompareBaseline(paths: string[], windowMs: number, matches?: (entry: LogEntry) => boolean,
+  exclude?: string | string[]) {
   if (!Number.isFinite(windowMs) || windowMs <= 0) throw new Error("window must be positive");
   let latest: number | null = null;
-  for await (const entry of streamEntries(paths, { matches }))
+  for await (const entry of streamEntries(paths, { matches, exclude }))
     if (entry.timestamp) latest = Math.max(latest ?? -Infinity, entry.timestamp.getTime());
   if (latest === null) return null;
   const boundary = latest - windowMs;
   const baseline = streamWindow(), current = streamWindow();
-  for await (const entry of streamEntries(paths, { matches })) {
+  for await (const entry of streamEntries(paths, { matches, exclude })) {
     if (!entry.timestamp) continue;
     const time = entry.timestamp.getTime();
     if (time > boundary - windowMs && time <= boundary) addToWindow(baseline, entry);
@@ -96,16 +97,16 @@ export async function streamCompareBaseline(paths: string[], windowMs: number, m
 
 /** Streaming same-time comparison retaining only counters and histogram bins. */
 export async function streamCompareSeasonalBaseline(paths: string[], windowMs: number, days = 7,
-  matches?: (entry: LogEntry) => boolean) {
+  matches?: (entry: LogEntry) => boolean, exclude?: string | string[]) {
   if (!Number.isFinite(windowMs) || windowMs <= 0) throw new Error("window must be positive");
   if (!Number.isSafeInteger(days) || days < 1 || days > 90) throw new Error("same-time days must be between 1 and 90");
   let latest: number | null = null;
-  for await (const entry of streamEntries(paths, { matches }))
+  for await (const entry of streamEntries(paths, { matches, exclude }))
     if (entry.timestamp) latest = Math.max(latest ?? -Infinity, entry.timestamp.getTime());
   if (latest === null) return null;
   const start = latest - windowMs, current = streamWindow(), reference = streamWindow();
   const dayLines = new Array<number>(days).fill(0), dayErrors = new Array<number>(days).fill(0);
-  for await (const entry of streamEntries(paths, { matches })) {
+  for await (const entry of streamEntries(paths, { matches, exclude })) {
     if (!entry.timestamp) continue;
     const time = entry.timestamp.getTime();
     if (time > start && time <= latest) { addToWindow(current, entry); continue; }
