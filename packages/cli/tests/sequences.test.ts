@@ -43,4 +43,20 @@ describe("correlateSequence", () => {
     expect(result.correlatedCount).toBe(1);
     expect(result.pairs[0]?.after.line).toBe(3);
   });
+  test("sorts out-of-order entries and caps detail pairs while keeping delay summary", () => {
+    const result = correlateSequence([
+      entry(4, "2026-01-01T00:00:03Z", "INFO", "done"),
+      entry(1, "2026-01-01T00:00:00Z", "WARN", "start"),
+      entry(3, "2026-01-01T00:00:01Z", "INFO", "done"),
+      entry(2, "2026-01-01T00:00:02Z", "WARN", "start"),
+    ], /WARN start/, /INFO done/, 10_000, undefined, 1);
+    expect(result.beforeCount).toBe(2);
+    expect(result.correlatedCount).toBe(2);
+    expect(result.pairs).toHaveLength(1);
+    expect(result.pairsTruncated).toBe(true);
+    expect(result.delaySummary.count).toBe(2);
+    expect(result.delaySummary.max).toBeGreaterThanOrEqual(1000);
+    expect(result.delayPercentilesApproximate).toBe(true);
+    expect(() => correlateSequence([], /a/, /b/, 1000, undefined, 0)).toThrow("max pairs");
+  });
 });
