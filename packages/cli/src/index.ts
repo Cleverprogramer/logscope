@@ -49,6 +49,7 @@ import { registerSloCommand } from "./commands/slo.js";
 import { registerAlertsCommand } from "./commands/alerts.js";
 import { registerServiceSpikesCommand } from "./commands/service-spikes.js";
 import { registerReleaseCompareCommand } from "./commands/release-compare.js";
+import { registerSpansCommand } from "./commands/spans.js";
 
 const program = new Command();
 
@@ -96,6 +97,7 @@ registerSloCommand(program);
 registerAlertsCommand(program);
 registerServiceSpikesCommand(program);
 registerReleaseCompareCommand(program);
+registerSpansCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
