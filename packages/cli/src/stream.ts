@@ -35,7 +35,10 @@ export async function* streamLines(chunks: AsyncIterable<Uint8Array>, maxChars =
 }
 
 export async function* fileChunks(path: string): AsyncGenerator<Uint8Array> {
-  if (/\.z(?:st|std)$/i.test(path)) throw new Error("streaming zstd is unavailable; decompress the file first");
+  if (/\.z(?:st|std)$/i.test(path)) {
+    yield* zstdChunks(path);
+    return;
+  }
   const stream = path === "-" ? Bun.stdin.stream() : Bun.file(path).stream();
   const input = /\.(gz|gzip)$/i.test(path)
     ? stream.pipeThrough(new DecompressionStream("gzip")) : stream;
@@ -242,13 +245,26 @@ async function* zstdChunks(path: string): AsyncGenerator<Uint8Array> {
   } catch {
     throw new Error("streaming zstd requires the zstd command line tool");
   }
-  const errorOutput = process.stderr.text();
+  const stdout = process.stdout;
+  const stderr = process.stderr;
+  if (!stdout || typeof stdout === "number" || !stderr || typeof stderr === "number") {
+    process.kill();
+    await process.exited;
+    throw new Error("zstd process did not provide streaming output");
+  }
+  const errorOutput = new Response(stderr).text();
+  const reader = stdout.getReader();
   try {
-    for await (const chunk of process.stdout) yield chunk;
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      yield result.value;
+    }
     const status = await process.exited;
     const detail = (await errorOutput).trim();
     if (status !== 0) throw new Error("could not stream zstd file " + path + (detail ? ": " + detail : ""));
   } finally {
+    reader.releaseLock();
     if (process.exitCode === null) process.kill();
     await process.exited;
   }
