@@ -45,6 +45,7 @@ import { setDefaultFormat } from "./parser/index.js";
 
 import { registerDoctorCommand } from "./commands/doctor.js";
 import { registerRoutesCommand } from "./commands/routes.js";
+import { registerSloCommand } from "./commands/slo.js";
 
 const program = new Command();
 
@@ -88,6 +89,7 @@ registerRegressionCommand(program);
 registerPresetCommand(program);
 registerDoctorCommand(program);
 registerRoutesCommand(program);
+registerSloCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
