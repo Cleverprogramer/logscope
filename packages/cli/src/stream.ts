@@ -11,6 +11,13 @@ export interface StreamEntriesOptions {
   exclude?: string | string[];
 }
 
+/** Guard analyses that reopen their inputs before a second pass. */
+export function assertReplayableSources(paths: string[]): void {
+  if (paths.includes("-")) {
+    throw new Error("stdin cannot be replayed by this two-pass streaming command; use files or omit --stream");
+  }
+}
+
 /** Iterate parsed entries without retaining the input file in memory. */
 export async function* streamEntries(paths: string[], options: StreamEntriesOptions = {}): AsyncGenerator<LogEntry> {
   const expanded: string[] = [];

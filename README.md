@@ -374,6 +374,8 @@ changes), `--fail-on any`, or a comma-separated set of `added`, `removed`,
 baseline. A failing gate exits with status 1.
 `stats`, `report`, `budget`, `baseline`, `routes`, `services`, `slo`,
 `service-spikes`, `alerts check`, and entry CSV export also accept `--stream`.
+`baseline`, `slo`, and streamed alert checks scan their inputs twice, so pass
+files instead of `-` when using those commands with `--stream`.
 Streaming latency percentiles are approximate; route, time-bucket, and anomaly
 aggregation stop at their configured cardinality caps.
 
