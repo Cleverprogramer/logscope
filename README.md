@@ -488,13 +488,17 @@ logscope serve --port 7600 --out ingest.log
 curl -X POST --data-binary @app.log http://127.0.0.1:7600/logs
 curl http://127.0.0.1:7600/healthz
 curl http://127.0.0.1:7600/metrics
+logscope serve --port 7600 --out ingest.log --max-bytes 4194304 --token "$LOGS_TOKEN"
+curl -H "Authorization: Bearer $LOGS_TOKEN" --data-binary @app.log http://127.0.0.1:7600/logs
 logscope dashboard ingest.log
 ```
 
 `POST /logs` appends the request body verbatim (adding a final newline when
 needed). `GET /healthz` returns `ok`. `GET /metrics` exposes request, accepted
 post, byte, and line counters in Prometheus text format; other routes return
-404.
+404. Request bodies are capped at 1 MiB by default and `--max-bytes` changes
+that limit. When `--token` is set, `/logs` and `/metrics` require a matching
+Bearer token; `/healthz` remains public.
 
 ### `metrics` — Prometheus export
 

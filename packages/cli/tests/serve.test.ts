@@ -24,6 +24,31 @@ describe("serve ingest", () => {
     }
   });
 
+  test("ingest enforces byte caps and bearer auth before appending", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "logscope-serve-safe-"));
+    const out = join(dir, "ingest.log");
+    const handler = createIngestHandler(out, { maxBytes: 4, token: "local-secret" });
+    const url = "http://localhost";
+    try {
+      expect((await handler(new Request(`${url}/healthz`))).status).toBe(200);
+      expect((await handler(new Request(`${url}/logs`, { method: "POST", body: "x" }))).status).toBe(401);
+      expect((await handler(new Request(`${url}/logs`, {
+        method: "POST", headers: { authorization: "Bearer local-secret" }, body: "too large",
+      }))).status).toBe(413);
+      expect((await handler(new Request(`${url}/logs`, {
+        method: "POST", headers: { authorization: "Bearer local-secret" }, body: "ok\n",
+      }))).status).toBe(202);
+      expect((await handler(new Request(`${url}/metrics`))).status).toBe(401);
+      const metrics = await handler(new Request(`${url}/metrics`, { headers: { authorization: "Bearer local-secret" } }));
+      expect(await metrics.text()).toContain("logscope_ingest_rejected_requests_total 3");
+      const result = await readLogFile(out);
+      expect(result.totalLines).toBe(1);
+      expect(result.entries[0]?.message).toBe("ok");
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  });
+
   test("POSTed lines land in the output file and parse", async () => {
     const dir = await mkdtemp(join(tmpdir(), "logscope-serve-"));
     const out = join(dir, "ingest.log");
