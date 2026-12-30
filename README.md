@@ -307,7 +307,7 @@ logscope services app.log --field deployment.service
 logscope regression before.log after.log --p95-increase 20 --error-increase 1 --json
 
 # Stream large files with bounded memory. Group counts are estimates with an error bound.
-logscope scan huge.log.gz --groups 100 --json
+logscope scan huge.log.gz --groups 100 --level error --grep timeout --after 2026-01-01 --exclude "*debug*" --json
 
 # Inspect metadata types and compare with a previous version.
 logscope schema after.jsonl --against before.jsonl --json

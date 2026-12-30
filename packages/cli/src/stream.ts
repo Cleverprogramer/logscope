@@ -96,7 +96,8 @@ export class BoundedGroups {
   }
 }
 
-export async function scanLogs(paths: string[], capacity: number, formatTemplate?: string) {
+export async function scanLogs(paths: string[], capacity: number, formatTemplate?: string,
+  matches: (entry: LogEntry) => boolean = () => true) {
   const groups = new BoundedGroups(capacity);
   const levels: Record<LogLevel, number> = { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, UNKNOWN: 0 };
   let lines = 0, entries = 0, unparsed = 0;
@@ -110,6 +111,7 @@ export async function scanLogs(paths: string[], capacity: number, formatTemplate
       line++;
       if (parsed.unparsed && previousParsed && isContinuation(raw)) continue;
       previousParsed = !parsed.unparsed;
+      if (!matches(parsed)) continue;
       entries++; levels[parsed.level]++;
       if (parsed.unparsed) unparsed++;
       if (parsed.timestamp) {

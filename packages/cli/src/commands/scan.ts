@@ -1,15 +1,18 @@
 import type { Command } from "commander";
-import { expandPaths } from "../reader.js";
+import { expandPaths, excludePaths } from "../reader.js";\nimport { makeFilter, type LevelFilterOptions } from "../filter.js";
 import { scanLogs } from "../stream.js";
 
 export function registerScanCommand(program: Command) {
   program.command("scan").description("Summarize large logs using bounded memory")
     .argument("<files...>").option("--groups <n>", "maximum tracked message groups", "100")
-    .option("--format <template>", "custom line format").option("--json")
-    .action(async (files: string[], options: { groups: string; format?: string; json?: boolean }) => {
+    .option("--format <template>", "custom line format").option("--level <levels>")
+    .option("--grep <pattern>").option("--after <when>").option("--before <when>")
+    .option("--exclude <glob>", "exclude input paths, repeat or comma separate", collect, [])
+    .option("--json")
+    .action(async (files: string[], options: LevelFilterOptions & { groups: string; format?: string; json?: boolean; exclude?: string[] }) => {
       try {
-        const paths = (await Promise.all(files.map(expandPaths))).flat();
-        const result = await scanLogs(paths, Number(options.groups), options.format);
+        const paths = excludePaths((await Promise.all(files.map(expandPaths))).flat(), options.exclude);
+        const result = await scanLogs(paths, Number(options.groups), options.format, makeFilter(options));
         if (options.json) console.log(JSON.stringify(result, null, 2));
         else {
           console.log(result.lines + " lines · " + result.entries + " entries · " + result.unparsed + " unparsed");
