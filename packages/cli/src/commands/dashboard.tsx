@@ -95,8 +95,9 @@ export async function dashboardCommand(input: string | string[], options: Dashbo
   const offsets = contents.map(bytes => options.replay ? bytes.length : bytes.lastIndexOf(10) + 1);
   const allEntries = contents.flatMap((bytes, i) => parseLog(bytes.subarray(0, offsets[i]).toString("utf8")).entries
     .map(entry => ({ ...entry, source: paths[i]! })));
-  let entries = retainRecent(allEntries.filter(matches), maxEntries);
-  if (paths.length > 1) entries.sort((a, b) => (a.timestamp?.getTime() ?? Infinity) - (b.timestamp?.getTime() ?? Infinity) || 0);
+  const matchingEntries = allEntries.filter(matches);
+  if (paths.length > 1) matchingEntries.sort((a, b) => (a.timestamp?.getTime() ?? Infinity) - (b.timestamp?.getTime() ?? Infinity) || 0);
+  let entries = retainRecent(matchingEntries, maxEntries);
 
   let alertEvaluator: LiveAlertRuleEvaluator | null = null;
   let alertResults: AlertResult[] = [];
