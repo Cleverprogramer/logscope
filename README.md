@@ -412,10 +412,11 @@ baseline windows use matching UTC time slices from prior days.
 
 Alert rules are a JSON array with a metric (`errors`, `errorRate`, or `p95Ms`),
 a threshold, and a duration window. Optional `level` and `contains` fields
-restrict which entries are examined:
+and the same structured `where` syntax used by CLI filters restrict which
+entries are examined:
 
 ```json
-[{"name":"slow requests", "metric":"p95Ms", "threshold":250, "window":"5m"}]
+[{"name":"api 5xx", "metric":"errors", "threshold":10, "window":"5m", "where":"service.name = api AND status >= 500"}]
 ```
 
 ```bash
