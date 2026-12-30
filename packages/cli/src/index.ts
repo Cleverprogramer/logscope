@@ -39,12 +39,22 @@ import { registerExportCommand } from "./commands/export.js";
 
 import { registerRegressionCommand } from "./commands/regression.js";
 
+import { registerPresetCommand } from "./commands/preset.js";
+import { DEFAULT_PRESETS_FILE, getPreset } from "./presets.js";
+import { setDefaultFormat } from "./parser/index.js";
+
 const program = new Command();
 
 program
   .name("logscope")
   .description("Terminal-based log analysis & observability toolkit")
-  .version("0.1.0");
+  .version("0.1.0")
+  .option("--preset <name>", "use a saved parser preset")
+  .option("--presets-file <path>", "parser presets file", DEFAULT_PRESETS_FILE)
+  .hook("preAction", async (root) => {
+    const options = root.opts<{ preset?: string; presetsFile: string }>();
+    if (options.preset) setDefaultFormat(await getPreset(options.presetsFile, options.preset));
+  });
 
 registerReadCommand(program);
 registerTailCommand(program);
@@ -72,7 +82,11 @@ registerSchemaCommand(program);
 registerAnnotationCommand(program);
 registerExportCommand(program);
 registerRegressionCommand(program);
+registerPresetCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
-program.parse(process.argv);
+program.parseAsync(process.argv).catch(error => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});
