@@ -313,6 +313,8 @@ logscope services app.log --field deployment.service
 
 # Compare two releases. Latency uses relative percent and errors use percentage points.
 logscope regression before.log after.log --p95-increase 20 --error-increase 1 --json
+logscope regression before.log after.log --by service --p95-increase 20 --json
+logscope regression before.log after.log --by route --error-increase 1 --json
 
 # Stream large files with bounded memory. Group counts are estimates with an error bound.
 logscope scan huge.log.gz --groups 100 --level error --grep timeout --after 2026-01-01 --exclude "*debug*" --json
@@ -323,6 +325,10 @@ logscope schema after.jsonl --against before.jsonl --json
 # Export filtered entries or grouped summaries.
 logscope export app.log --level error --fields timestamp,level,message,metadata.service -o errors.csv
 logscope export app.log --kind services > services.csv
+logscope export huge.log --stream --fields timestamp,level,message > entries.csv
+
+# Build fixed time buckets for dashboard or incident tooling.
+logscope timeseries huge.log --interval 5m --stream --json
 ```
 
 Budget and regression checks use one duration per entry, preferring numeric
@@ -335,6 +341,10 @@ input. Use `--no-latency` or `--no-errors` to skip a regression check.
 at most `--groups` message signatures. Its group counts are upper estimates,
 with `error` giving the maximum overcount.
 Schema paths use JSON Pointer escaping and inspect metadata up to five levels.
+`stats`, `report`, `budget`, `baseline`, `routes`, `services`, `slo`,
+`service-spikes`, `alerts check`, and entry CSV export also accept `--stream`.
+Streaming latency percentiles are approximate; route, time-bucket, and anomaly
+aggregation stop at their configured cardinality caps.
 
 ## Replay annotations and parser presets
 
@@ -375,7 +385,9 @@ Service names can be consolidated with a JSON mapping file:
 ```bash
 logscope services app.log --map service-map.json --json
 logscope routes app.log --json
+logscope routes app.log --by-service --by-status --json
 logscope slo app.log --target 99.9 --window 1h --window 6h --json
+logscope slo app.log --latency-target 99.9 --latency-threshold-ms 250 --window 1h --json
 logscope baseline app.log --window 1h --same-time 7 --json
 logscope release-compare app.log --field deployment.version --json
 ```
@@ -394,8 +406,18 @@ restrict which entries are examined:
 
 ```bash
 logscope alerts check app.log --rules alerts.json --fail-on-alert
+logscope alerts check app.log --rules alerts.json --webhook https://example.test/alerts
+logscope alerts check app.log --rules alerts.json --webhook https://example.test/alerts --silence "slow requests"
+logscope tail app.log --rules alerts.json --dedupe-window 2m --webhook https://example.test/alerts
+logscope dashboard app.log --rules alerts.json
 logscope service-spikes app.log --bucket 1m --level error --json
 ```
+
+Tail and dashboard evaluate the same rolling alert rules as new entries arrive.
+Webhook delivery posts triggered rule results as JSON. `tail --silence` and
+`tail --dedupe-window` suppress repeated notifications per rule; a rule can
+also define its own `cooldown` duration. Service-spike confidence is a
+heuristic based on robust-score strength and the number of baseline buckets.
 
 `spans` reads `trace_id`, `span_id`, and `parent_span_id` metadata, with
 optional `duration_ms` or start/end timestamps. `flow` aggregates parent-child

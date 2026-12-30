@@ -27,7 +27,7 @@ export function registerServiceSpikesCommand(program: Command) {
         if (options.json) console.log(JSON.stringify(rows, null, 2));
         else if (!rows.length) console.log("no per-service anomalies detected");
         else for (const row of rows) for (const spike of row.spikes)
-          console.log(`${row.service}\t${spike.from.toISOString()}\t${spike.count} events\tz=${spike.score}`);
+          console.log(`${row.service}\t${spike.from.toISOString()}\t${spike.count} events\tz=${spike.score}\tconfidence=${spike.confidence}\tbaseline=${spike.baselineBuckets} buckets (median ${spike.baselineMedian}, MAD ${spike.baselineMad})`);
       } catch (error) { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; }
     });
 }

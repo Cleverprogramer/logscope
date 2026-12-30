@@ -15,6 +15,14 @@ export interface Spike {
   count: number;
   /** Robust z-score vs all buckets. */
   score: number;
+  /** Heuristic confidence, combining score strength with baseline bucket count. */
+  confidence: number;
+  /** Number of buckets used to estimate the baseline. */
+  baselineBuckets: number;
+  /** Median events per bucket in the baseline. */
+  baselineMedian: number;
+  /** Median absolute deviation of baseline bucket counts. */
+  baselineMad: number;
 }
 
 function median(values: number[]): number {
@@ -57,16 +65,22 @@ export function detectSpikesFromBuckets(counts: number[], start: number, bucketM
   const scale = mad === 0 ? null : 1.4826 * mad;
 
   const spikes: Spike[] = [];
+  const support = Math.min(1, counts.length / 12);
   for (let i = 0; i < counts.length; i++) {
     const count = counts[i]!;
     if (count === 0) continue;
     const score = scale === null ? (count > med ? Infinity : 0) : (count - med) / scale;
     if (score >= sensitivity) {
+      const scoreStrength = 1 - Math.exp(-Math.min(score, 20) / 4);
       spikes.push({
         from: new Date(start + i * bucketMs),
         to: new Date(start + (i + 1) * bucketMs),
         count,
         score: Number.isFinite(score) ? Number(score.toFixed(2)) : Infinity,
+        confidence: Number((scoreStrength * support).toFixed(2)),
+        baselineBuckets: counts.length,
+        baselineMedian: med,
+        baselineMad: mad,
       });
     }
   }

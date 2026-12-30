@@ -1,5 +1,7 @@
 import { performanceSummary, type PerformanceSummary } from "./performance.js";
 import type { LogEntry } from "../types.js";
+import { fieldAt } from "./fields.js";
+import { routeFor } from "./routes.js";
 
 export interface RegressionLimits { p95Increase?: number; errorIncrease?: number; minSamples?: number }
 export interface RegressionCheck {
@@ -38,4 +40,33 @@ export function comparePerformance(before: LogEntry[], after: LogEntry[], limits
 
 export function regressionExitCode(checks: RegressionCheck[]) {
   return checks.some(c => c.status === "regression") ? 1 : checks.some(c => c.status === "insufficient") ? 2 : 0;
+}
+
+export type RegressionDimension = "service" | "route";
+
+/** Compare the before/after performance of each service or normalized route. */
+export function compareDimensionPerformance(before: LogEntry[], after: LogEntry[], by: RegressionDimension,
+  limits: RegressionLimits) {
+  const keyFor = (entry: LogEntry) => {
+    if (by === "route") return routeFor(entry);
+    for (const key of ["service.name", "service", "app", "application"]) {
+      const value = fieldAt(entry.metadata, key);
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+    return "unknown";
+  };
+  const group = (entries: LogEntry[]) => {
+    const groups = new Map<string, LogEntry[]>();
+    for (const entry of entries) {
+      const key = keyFor(entry);
+      if (key === null) continue;
+      const rows = groups.get(key);
+      if (rows) rows.push(entry); else groups.set(key, [entry]);
+    }
+    return groups;
+  };
+  const baseline = group(before), current = group(after);
+  const names = [...new Set([...baseline.keys(), ...current.keys()])].sort();
+  return names.map(name => ({ by, name,
+    ...comparePerformance(baseline.get(name) ?? [], current.get(name) ?? [], limits) }));
 }
