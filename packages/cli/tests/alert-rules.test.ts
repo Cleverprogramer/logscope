@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { evaluateAlertRules, LiveAlertRuleEvaluator, streamEvaluateAlertRules, validateAlertRules } from "../src/analysis/alert-rules.js";
+import { AlertNotificationGate, evaluateAlertRules, LiveAlertRuleEvaluator, streamEvaluateAlertRules, unsilencedAlerts, validateAlertRules } from "../src/analysis/alert-rules.js";
 import type { LogEntry } from "../src/types.js";
 
 const entry = (minute: number, level: LogEntry["level"], message: string): LogEntry => ({ line: minute, raw: message, message,
@@ -51,4 +51,20 @@ test("live rule evaluator updates rolling values and expires stale events", () =
   expect(current[0]?.samples).toBe(1);
   expect(current[1]?.triggered).toBe(false);
   expect(current[1]?.value).toBe(10);
+});
+
+test("notification gate silences rules and deduplicates repeated triggers", () => {
+  const rules = validateAlertRules([
+    { name: "errors", metric: "errors", threshold: 1, window: "1m" },
+    { name: "latency", metric: "p95Ms", threshold: 10, window: "1m", cooldown: "2s" },
+  ]);
+  const gate = new AlertNotificationGate(rules, 1_000, ["latency"]);
+  const results = [
+    { name: "errors", metric: "errors" as const, value: 1, threshold: 1, triggered: true, samples: 1 },
+    { name: "latency", metric: "p95Ms" as const, value: 50, threshold: 10, triggered: true, samples: 1 },
+  ];
+  expect(gate.filter(results, 100).map(row => row.name)).toEqual(["errors"]);
+  expect(gate.filter(results, 500)).toEqual([]);
+  expect(gate.filter(results, 1_100).map(row => row.name)).toEqual(["errors"]);
+  expect(unsilencedAlerts(results, ["*"])).toEqual([]);
 });

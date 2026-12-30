@@ -10,6 +10,8 @@ export interface AlertRule {
   window: string;
   level?: LogEntry["level"];
   contains?: string;
+  /** Minimum time between repeated notifications for this rule. */
+  cooldown?: string;
 }
 
 export interface AlertResult { name: string; metric: AlertRule["metric"]; value: number | null; threshold: number; triggered: boolean; samples: number }
@@ -70,8 +72,40 @@ export function validateAlertRules(value: unknown): AlertRule[] {
     if (typeof rule.window !== "string" || !parseDurationMs(rule.window)) throw new Error(`alert rule ${rule.name} needs a duration window`);
     if (rule.level !== undefined && (typeof rule.level !== "string" || !allowed.has(rule.level))) throw new Error(`alert rule ${rule.name} has an invalid level`);
     if (rule.contains !== undefined && typeof rule.contains !== "string") throw new Error(`alert rule ${rule.name} contains must be a string`);
+    if (rule.cooldown !== undefined && (typeof rule.cooldown !== "string" || !parseDurationMs(rule.cooldown)))
+      throw new Error(`alert rule ${rule.name} cooldown must be a positive duration`);
     return rule as unknown as AlertRule;
   });
+}
+
+/** Deduplicate repeated live notifications and suppress explicitly silenced rules. */
+export class AlertNotificationGate {
+  private lastSent = new Map<string, number>();
+  private cooldowns = new Map<string, number>();
+  private silenced: Set<string>;
+
+  constructor(rules: AlertRule[], defaultCooldownMs: number, silenced: string[] = []) {
+    if (!Number.isFinite(defaultCooldownMs) || defaultCooldownMs < 0) throw new Error("dedupe window must be nonnegative");
+    this.silenced = new Set(silenced);
+    this.cooldowns = new Map(rules.map(rule => [rule.name, rule.cooldown ? parseDurationMs(rule.cooldown)! : defaultCooldownMs]));
+  }
+
+  filter(results: AlertResult[], now = Date.now()): AlertResult[] {
+    const allowed: AlertResult[] = [];
+    for (const result of results) {
+      if (!result.triggered || this.silenced.has("*") || this.silenced.has(result.name)) continue;
+      const last = this.lastSent.get(result.name);
+      if (last !== undefined && now - last < (this.cooldowns.get(result.name) ?? 60_000)) continue;
+      this.lastSent.set(result.name, now);
+      allowed.push(result);
+    }
+    return allowed;
+  }
+}
+
+export function unsilencedAlerts(results: AlertResult[], silenced: string[] = []): AlertResult[] {
+  const names = new Set(silenced);
+  return results.filter(result => result.triggered && !names.has("*") && !names.has(result.name));
 }
 
 export function evaluateAlertRules(entries: LogEntry[], rules: AlertRule[]): AlertResult[] {
