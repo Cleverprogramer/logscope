@@ -68,3 +68,36 @@ test("notification gate silences rules and deduplicates repeated triggers", () =
   expect(gate.filter(results, 1_100).map(row => row.name)).toEqual(["errors"]);
   expect(unsilencedAlerts(results, ["*"])).toEqual([]);
 });
+
+test("structured alert predicates agree in batch, stream and live evaluation", async () => {
+  const rules = validateAlertRules([{ name: "api-5xx", metric: "errors", threshold: 1, window: "5m",
+    where: "service.name = api AND status >= 500" }]);
+  const events: LogEntry[] = [
+    { ...entry(0, "ERROR", "failed"), metadata: { service: { name: "api" }, status: 503 } },
+    { ...entry(1, "ERROR", "failed"), metadata: { service: { name: "worker" }, status: 503 } },
+    { ...entry(2, "INFO", "ok"), metadata: { service: { name: "api" }, status: 200 } },
+  ];
+  const batch = evaluateAlertRules(events, rules)[0]!;
+  const live = new LiveAlertRuleEvaluator(rules);
+  let last = live.results();
+  for (const event of events) last = live.push(event);
+  expect(batch).toMatchObject({ triggered: true, samples: 1, value: 1 });
+  expect(last[0]).toMatchObject({ triggered: batch.triggered, samples: batch.samples, value: batch.value });
+
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "logscope-alert-where-"));
+  const file = join(dir, "events.jsonl");
+  try {
+    await writeFile(file, events.map(event => JSON.stringify({ timestamp: event.timestamp?.toISOString(), level: event.level,
+      message: event.message, service: event.metadata?.service, status: event.metadata?.status })).join("\n"));
+    const streamed = (await streamEvaluateAlertRules([file], rules))[0]!;
+    expect(streamed).toMatchObject({ triggered: batch.triggered, samples: batch.samples, value: batch.value });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("alert rules reject malformed structured predicates", () => {
+  expect(() => validateAlertRules([{ name: "bad", metric: "errors", threshold: 1, window: "1m", where: "level =" }]))
+    .toThrow("expected value");
+});

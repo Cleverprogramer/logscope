@@ -2,6 +2,7 @@ import type { LogEntry } from "../types.js";
 import { parseDurationMs } from "../filter.js";
 import { summarize, extractDurations } from "./latency.js";
 import { extractStreamDurations, streamEntries, StreamingHistogram } from "../stream.js";
+import { compileQuery } from "../query.js";
 
 export interface AlertRule {
   name: string;
@@ -12,12 +13,19 @@ export interface AlertRule {
   contains?: string;
   /** Minimum time between repeated notifications for this rule. */
   cooldown?: string;
+  where?: string;
 }
 
 export interface AlertResult { name: string; metric: AlertRule["metric"]; value: number | null; threshold: number; triggered: boolean; samples: number }
 
 interface LiveRuleEvent { time: number; level: LogEntry["level"]; message: string; durations: number[] }
-interface LiveRuleState { rule: AlertRule; windowMs: number; events: LiveRuleEvent[]; head: number }
+interface LiveRuleState { rule: AlertRule; windowMs: number; events: LiveRuleEvent[]; head: number; matches: (entry: LogEntry) => boolean }
+
+function ruleMatcher(rule: AlertRule): (entry: LogEntry) => boolean {
+  const query = rule.where ? compileQuery(rule.where) : undefined;
+  return entry => (!rule.level || entry.level === rule.level) &&
+    (!rule.contains || entry.message.includes(rule.contains)) && (!query || query(entry));
+}
 
 /** Incremental rolling evaluator used by `tail --rules`; retains only active windows. */
 export class LiveAlertRuleEvaluator {
@@ -25,7 +33,7 @@ export class LiveAlertRuleEvaluator {
   private states: LiveRuleState[];
 
   constructor(rules: AlertRule[]) {
-    this.states = rules.map(rule => ({ rule, windowMs: parseDurationMs(rule.window)!, events: [], head: 0 }));
+    this.states = rules.map(rule => ({ rule, windowMs: parseDurationMs(rule.window)!, events: [], head: 0, matches: ruleMatcher(rule) }));
   }
 
   push(entry: LogEntry, arrivalTime = Date.now()): AlertResult[] {
@@ -34,8 +42,7 @@ export class LiveAlertRuleEvaluator {
     for (const state of this.states) {
       const cutoff = this.latest - state.windowMs;
       while (state.head < state.events.length && state.events[state.head]!.time < cutoff) state.head++;
-      if (time >= cutoff && (!state.rule.level || entry.level === state.rule.level) &&
-          (!state.rule.contains || entry.message.includes(state.rule.contains))) {
+      if (time >= cutoff && state.matches(entry)) {
         state.events.push({ time, level: entry.level, message: entry.message, durations: extractDurations(entry.message) });
       }
       if (state.head > 1024 && state.head * 2 > state.events.length) {
@@ -74,6 +81,10 @@ export function validateAlertRules(value: unknown): AlertRule[] {
     if (rule.contains !== undefined && typeof rule.contains !== "string") throw new Error(`alert rule ${rule.name} contains must be a string`);
     if (rule.cooldown !== undefined && (typeof rule.cooldown !== "string" || !parseDurationMs(rule.cooldown)))
       throw new Error(`alert rule ${rule.name} cooldown must be a positive duration`);
+    if (rule.where !== undefined) {
+      if (typeof rule.where !== "string" || !rule.where.trim()) throw new Error(`alert rule ${rule.name} where must be a query string`);
+      compileQuery(rule.where);
+    }
     return rule as unknown as AlertRule;
   });
 }
@@ -112,8 +123,9 @@ export function evaluateAlertRules(entries: LogEntry[], rules: AlertRule[]): Ale
   const latest = entries.reduce<number | null>((max, entry) => entry.timestamp ? Math.max(max ?? -Infinity, entry.timestamp.getTime()) : max, null);
   return rules.map(rule => {
     const windowMs = parseDurationMs(rule.window)!;
+    const ruleMatches = ruleMatcher(rule);
     const selected = entries.filter(entry => entry.timestamp && (latest === null || entry.timestamp.getTime() >= latest - windowMs) &&
-      (!rule.level || entry.level === rule.level) && (!rule.contains || entry.message.includes(rule.contains)));
+      ruleMatches(entry));
     let value: number | null;
     if (rule.metric === "errors") value = selected.filter(entry => entry.level === "ERROR").length;
     else if (rule.metric === "errorRate") value = selected.length ? selected.filter(entry => entry.level === "ERROR").length / selected.length : null;
@@ -125,6 +137,7 @@ export function evaluateAlertRules(entries: LogEntry[], rules: AlertRule[]): Ale
 
 /** Two-pass rules evaluation; only counters and histogram bins stay in memory. */
 export async function streamEvaluateAlertRules(paths: string[], rules: AlertRule[], matches?: (entry: LogEntry) => boolean): Promise<AlertResult[]> {
+  const ruleMatches = rules.map(ruleMatcher);
   let latest: number | null = null;
   for await (const entry of streamEntries(paths, { matches }))
     if (entry.timestamp) latest = Math.max(latest ?? -Infinity, entry.timestamp.getTime());
@@ -134,7 +147,7 @@ export async function streamEvaluateAlertRules(paths: string[], rules: AlertRule
     for (let i = 0; i < rules.length; i++) {
       const rule = rules[i]!;
       if (entry.timestamp.getTime() < latest - parseDurationMs(rule.window)! ||
-          (rule.level && entry.level !== rule.level) || (rule.contains && !entry.message.includes(rule.contains))) continue;
+          !ruleMatches[i]!(entry)) continue;
       const row = accumulators[i]!;
       row.samples++;
       if (entry.level === "ERROR") row.errors++;
