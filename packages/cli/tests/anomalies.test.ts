@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { detectSpikes } from "../src/analysis/anomalies.js";
+import { detectSpikes, detectSpikesFromBuckets } from "../src/analysis/anomalies.js";
 
 const MIN = 60_000;
 const BASE = Date.parse("2026-08-20T09:00:00Z");
@@ -42,5 +42,13 @@ describe("detectSpikes", () => {
 
   test("too few events → no analysis", () => {
     expect(detectSpikes([BASE, BASE + 1, BASE + 2], MIN)).toHaveLength(0);
+  });
+
+  test("confidence rises with stronger bucket support and reports baseline context", () => {
+    const short = detectSpikesFromBuckets([1, 1, 1, 10], BASE, MIN, 3)[0]!;
+    const supported = detectSpikesFromBuckets([...Array(11).fill(1), 10], BASE, MIN, 3)[0]!;
+    expect(short).toMatchObject({ baselineBuckets: 4, baselineMedian: 1, baselineMad: 0 });
+    expect(supported.confidence).toBeGreaterThan(short.confidence);
+    expect(supported.confidence).toBeLessThanOrEqual(1);
   });
 });
