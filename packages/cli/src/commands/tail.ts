@@ -11,6 +11,7 @@ import { painter } from "../color.js";
 import { ringBell, sendNotification } from "../notify.js";
 import { setAsciiMode, symbol } from "../symbols.js";
 import { LiveAlertRuleEvaluator, validateAlertRules, type AlertResult } from "../analysis/alert-rules.js";
+import { sendAlertWebhook } from "../analysis/webhook.js";
 
 export interface TailOptions {
   /** Start by showing the last N existing lines (tail -n behavior). */
@@ -21,6 +22,8 @@ export interface TailOptions {
   alertRate?: string;
   /** JSON alert-rule file to evaluate against the live rolling window. */
   rules?: string;
+  /** POST each triggered rule set as JSON to an HTTP(S) webhook. */
+  webhook?: string;
   /** IANA timezone for displayed timestamps. */
   tz?: string;
   /** Output format: "text" (default) or "jsonl". */
@@ -52,6 +55,7 @@ export function parseArrivedLine(raw: string, line: number): LogEntry {
  */
 export async function tailCommand(file: string, options: TailOptions): Promise<void> {
   if (options.compact && options.verbose) throw new Error("Options --compact and --verbose cannot be used together.");
+  if (options.webhook && !options.rules) throw new Error("--webhook requires --rules");
   setAsciiMode(options.ascii);
   // Fail fast with the friendly reader error if the file doesn't exist yet.
   const { result: initial, offset, lineCount } = await readInitial(file);
@@ -71,7 +75,7 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
   }
 
   console.log(chalk.dim(`── tailing ${file} (ctrl+c to stop) ──`));
-  if (ruleEvaluator) printTriggeredRules(ruleEvaluator.results(), file, options.notify);
+  if (ruleEvaluator) printTriggeredRules(ruleEvaluator.results(), file, options.notify, options.webhook);
 
   for (const entry of backLines ? initial.entries.slice(-backLines) : []) {
     console.log(jsonl ? formatEntryJson(entry) : formatEntry(entry, tz, { icons: options.icons, timeFormat: options.timeFormat, mode: options.compact ? "compact" : options.verbose ? "verbose" : undefined }));
@@ -113,7 +117,7 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
       console.log(jsonl ? formatEntryJson(entry) : formatEntry(entry, tz, { icons: options.icons, timeFormat: options.timeFormat, mode: options.compact ? "compact" : options.verbose ? "verbose" : undefined }));
       seenCount += 1;
       if (!entry.unparsed) lastEntry = entry;
-      if (ruleEvaluator) printTriggeredRules(ruleEvaluator.push(entry), file, options.notify);
+      if (ruleEvaluator) printTriggeredRules(ruleEvaluator.push(entry), file, options.notify, options.webhook);
       if (entry.level === "ERROR") {
         errorCount += 1;
         recentErrorTimes.push(Date.now());
@@ -147,14 +151,16 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
   }
 }
 
-function printTriggeredRules(results: AlertResult[], file: string, notify = false): void {
-  for (const result of results) {
-    if (!result.triggered) continue;
+function printTriggeredRules(results: AlertResult[], file: string, notify = false, webhook?: string): void {
+  const triggered = results.filter(result => result.triggered);
+  for (const result of triggered) {
     const detail = `${result.metric}=${result.value} threshold=${result.threshold} samples=${result.samples}`;
     ringBell();
     console.log(chalk.bgRed.white.bold(` ⚠ ALERT: ${result.name} · ${detail} `));
     if (notify) sendNotification(`logscope: ${result.name}`, `${detail} while tailing ${file}`);
   }
+  if (webhook && triggered.length) void sendAlertWebhook(webhook, triggered)
+    .catch(error => console.error(`alert webhook failed: ${error instanceof Error ? error.message : error}`));
 }
 
 async function readInitial(path: string) {
@@ -192,6 +198,7 @@ export function registerTailCommand(program: Command): void {
       "alert when this many ERRORs arrive within a rolling 60s window",
     )
     .option("--rules <path>", "evaluate a JSON alert-rules file while following")
+    .option("--webhook <url>", "POST triggered --rules results to an HTTP(S) endpoint")
     .option("--tz <zone>", "display timestamps in an IANA timezone, e.g. America/New_York")
     .option("--out <format>", 'output format: "text" (default) or "jsonl"')
     .option("--notify", "send OS notifications when alerts fire")

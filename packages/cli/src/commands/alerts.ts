@@ -3,19 +3,22 @@ import { readFile } from "node:fs/promises";
 import { readLogFiles } from "../reader.js";
 import { evaluateAlertRules, streamEvaluateAlertRules, validateAlertRules } from "../analysis/alert-rules.js";
 import { makeFilter, type LevelFilterOptions } from "../filter.js";
+import { sendAlertWebhook } from "../analysis/webhook.js";
 
 export function registerAlertsCommand(program: Command) {
   const alerts = program.command("alerts").description("Evaluate configurable log alert rules");
   alerts.command("check").argument("<files...>").requiredOption("--rules <path>", "JSON alert rules file")
     .option("--json", "print JSON").option("--fail-on-alert", "exit with status 1 when a rule triggers")
     .option("--stream", "evaluate rules with bounded memory")
+    .option("--webhook <url>", "POST triggered rules as JSON to an HTTP(S) endpoint")
     .option("--level <levels>").option("--where <query>").option("--grep <pattern>").option("--after <when>").option("--before <when>")
-    .action(async (files: string[], options: LevelFilterOptions & { rules: string; json?: boolean; failOnAlert?: boolean; stream?: boolean }) => {
+    .action(async (files: string[], options: LevelFilterOptions & { rules: string; json?: boolean; failOnAlert?: boolean; stream?: boolean; webhook?: string }) => {
       try {
         const rules = validateAlertRules(JSON.parse(await readFile(options.rules, "utf8")));
         const matches = makeFilter(options);
         const rows = options.stream ? await streamEvaluateAlertRules(files, rules, matches)
           : evaluateAlertRules((await readLogFiles(files)).entries.filter(matches), rules);
+        if (options.webhook) await sendAlertWebhook(options.webhook, rows.filter(row => row.triggered));
         if (options.json) console.log(JSON.stringify(rows, null, 2));
         else for (const row of rows) console.log(`${row.triggered ? "ALERT" : "ok"}\t${row.name}\t${row.metric}=${row.value ?? "n/a"}\tthreshold=${row.threshold}\tsamples=${row.samples}`);
         if (options.failOnAlert && rows.some(row => row.triggered)) process.exitCode = 1;
