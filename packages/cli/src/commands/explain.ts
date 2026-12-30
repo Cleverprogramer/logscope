@@ -2,17 +2,25 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { painter } from "../color.js";
 import { readLogFiles } from "../reader.js";
-import { makeFilter, type LevelFilterOptions } from "../filter.js";
+import { makeFilter } from "../filter.js";
 import { formatTimestamp } from "../format.js";
 import { selectContextWindows, type ContextWindow } from "../analysis/context.js";
 import type { LogEntry } from "../types.js";
 
-export interface ExplainOptions extends LevelFilterOptions {
+export interface ExplainOptions {
   /** Context lines before each match. */
   before?: string;
   /** Context lines after each match. */
   after?: string;
+  level?: string;
+  grep?: string;
+  where?: string;
   exclude?: string[];
+}
+
+export function makeExplainFilter(options: ExplainOptions): (entry: LogEntry) => boolean {
+  // Keep context counts separate from the time-window fields named before/after.
+  return makeFilter({ level: options.level, grep: options.grep, where: options.where });
 }
 
 function renderLine(entry: LogEntry | undefined, isTarget: boolean): string {
@@ -29,13 +37,17 @@ function renderLine(entry: LogEntry | undefined, isTarget: boolean): string {
  * entry so causes are visible alongside effects.
  */
 export async function explainCommand(files: string[], options: ExplainOptions): Promise<void> {
-  const before = Math.max(0, Number.parseInt(options.before ?? "10", 10) || 10);
-  const after = Math.max(0, Number.parseInt(options.after ?? "2", 10) || 2);
+  const parseContext = (value: string | undefined, fallback: number) => {
+    const parsed = value === undefined ? fallback : Number.parseInt(value, 10);
+    return Number.isNaN(parsed) ? fallback : Math.max(0, parsed);
+  };
+  const before = parseContext(options.before, 10);
+  const after = parseContext(options.after, 2);
 
   const result = await readLogFiles(files, { exclude: options.exclude });
   // Default target filter: errors (and warns when no explicit level given).
-  const matches = makeFilter(options.level || options.grep ? options : { grep: options.grep });
-  const isTarget = options.level || options.grep
+  const matches = makeExplainFilter(options);
+  const isTarget = options.level || options.grep || options.where
     ? matches
     : (e: LogEntry) => e.level === "ERROR";
 
@@ -65,6 +77,7 @@ export function registerExplainCommand(program: Command): void {
     .argument("<files...>", 'log file paths or glob patterns; "-" for stdin')
     .option("--level <levels>", 'which entries to explain (default: error)')
     .option("--grep <pattern>", "explain entries matching a pattern instead")
+    .option("--where <query>", "explain entries matching a structured query")
     .option("--before <n>", "context lines before each match", "10")
     .option("--after <n>", "context lines after each match", "2")
     .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collect, [])

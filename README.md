@@ -240,6 +240,7 @@ plus a slowest-first ranking table, so outliers surface without scrolling.
 logscope advise app.log --top 10
 logscope explain app.log --level error --before 10 --after 2
 logscope explain app.log --grep 'payment failed' --before 5 --after 5
+logscope explain app.log --where 'service.name = api AND status >= 500' --before 5 --after 2
 logscope diff deploy-before.log deploy-after.log --level error
 ```
 
