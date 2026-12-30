@@ -53,6 +53,9 @@ import { registerSpansCommand } from "./commands/spans.js";
 import { registerFlowCommand } from "./commands/flow.js";
 import { registerSourceCommand } from "./commands/source.js";
 import { registerTimeseriesCommand } from "./commands/timeseries.js";
+import { registerTimelineCommand } from "./commands/timeline.js";
+import { registerQueryCommand } from "./commands/query.js";
+import { registerSnapshotCommand } from "./commands/snapshot.js";
 
 const program = new Command();
 
@@ -104,6 +107,9 @@ registerSpansCommand(program);
 registerFlowCommand(program);
 registerSourceCommand(program);
 registerTimeseriesCommand(program);
+registerTimelineCommand(program);
+registerQueryCommand(program);
+registerSnapshotCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 

@@ -3,11 +3,11 @@ import { Box, Text } from "ink";
 import { Dashboard, type DashboardProps } from "./Dashboard.js";
 import { annotationTrack, type Annotation } from "../annotations.js";
 import type { LogEntry } from "../types.js";
+import { sortTimeline } from "../timeline.js";
 
 /** Timestamped entries are played in chronological order. Untimed entries follow them. */
 export function orderReplay(entries: LogEntry[]): LogEntry[] {
-  return [...entries].sort((a, b) =>
-    (a.timestamp?.getTime() ?? Infinity) - (b.timestamp?.getTime() ?? Infinity) || 0);
+  return sortTimeline(entries);
 }
 
 export function replayCount(entries: LogEntry[], elapsed: number): number {

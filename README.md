@@ -57,6 +57,9 @@ the asset with `bun run demo:gif`.
 | Command | What it does | Example |
 | --- | --- | --- |
 | `read` | Parse files, globs, or stdin and print entries | `logscope read app.log --level error` |
+| `timeline` | Merge entries in timestamp order | `logscope timeline 'logs/*.log' --out jsonl` |
+| `query` | Manage reusable structured filters | `logscope query save errors 'level = error'` |
+| `snapshot` | Capture and reopen incident investigations | `logscope snapshot show incident.json` |
 | `tail` | Follow one file as lines arrive | `logscope tail app.log --alert-rate 10` |
 | `stats` | Print totals, levels, and top groups once | `logscope stats app.log --json` |
 | `dashboard` | Open the interactive live terminal UI | `logscope dashboard app.log --theme nord` |
@@ -259,6 +262,36 @@ logscope dashboard app.log --level error --grep 'payment'
 logscope dashboard 'logs/*.log' --exclude '*debug*' --max-entries 5000
 ```
 
+### Investigation timelines, queries, and snapshots
+
+```bash
+logscope query save api-errors 'level = error AND service.name = api'
+logscope timeline 'logs/*.log' --query api-errors --after 2026-08-20 --out jsonl
+logscope read app.log --query api-errors --where 'message contains timeout'
+logscope dashboard app.log --query api-errors
+logscope snapshot create incident.json 'logs/*.log' --query api-errors --name 'API incident'
+logscope snapshot show incident.json --markdown
+logscope snapshot show incident.json --json --entries
+```
+
+`timeline` sorts timestamped entries across sources, keeping equal timestamps
+in input order. Untimed entries follow the timed entries. Use `--newest-first`
+to reverse the timed order. JSONL includes the source path and original line
+number. Timeline commands load the selected inputs into memory.
+
+Named queries use the same expression syntax as `--where`. When both are
+provided, both filters must match. Queries live in `.logscope-queries.json`
+in the current directory by default. Use `--file` with `query` commands or
+`--queries-file` with the reading commands to select another file. Run
+`logscope query list`, `show <name>`, or `remove <name>` to manage them.
+Saving an existing name requires `--replace`.
+
+Snapshots save the filtered entries, filter settings, and brief findings in a
+new JSON file. They can be reopened after the source logs change or disappear.
+The file contains the captured log content, so handle it like the source logs.
+Use `--json` for findings and capture details, and add `--entries` to include
+the entries. Existing files are never overwritten.
+
 The dashboard shows summary boxes, a rate sparkline, ranked groups, and (when
 enabled) an entry browser. Keyboard controls:
 
@@ -268,12 +301,15 @@ enabled) an entry browser. Keyboard controls:
 | `↑` / `↓` | Select a group or scroll entries |
 | `Enter` | Expand the selected group |
 | `e` | Toggle the entry browser |
-| `/` | Search raw entries, then `Enter` to apply |
+| `/` | Search levels and messages, then `Enter` to apply |
+| `n` / `N` | Move to the next or previous matching row in the entry browser |
 | `a` | Cycle the live error alert threshold |
 | `Esc` | Close search or return from a detail view |
 
 Mouse click selects or expands a group, and the wheel scrolls the current
 list. SGR mouse support is enabled only while the dashboard is running.
+Search highlights matching text in the entry browser. Press `e` to open the
+browser or `/` to search it directly.
 
 ### Themes and display options
 

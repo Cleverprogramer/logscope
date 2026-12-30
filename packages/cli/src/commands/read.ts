@@ -7,8 +7,10 @@ import { groupEntries } from "../grouping/index.js";
 import { readLogFiles } from "../reader.js";
 import { redactEntries } from "../redaction.js";
 import { setAsciiMode } from "../symbols.js";
+import { DEFAULT_QUERIES_FILE, resolveQuery, type QueryOptions } from "../saved-queries.js";
+import { sortTimeline } from "../timeline.js";
 
-export interface ReadOptions extends LevelFilterOptions {
+export interface ReadOptions extends LevelFilterOptions, QueryOptions {
   /** Suppress the trailing summary line. */
   quiet?: boolean;
   /** Show the top N most frequent message groups after the entries. */
@@ -26,11 +28,13 @@ export interface ReadOptions extends LevelFilterOptions {
   timeFormat?: string;
   exclude?: string[];
   redact?: boolean;
+  newestFirst?: boolean;
 }
 
 /** `logscope read <files...>` — parse file(s)/globs/stdin and print entries. */
-export async function readCommand(files: string[], options: ReadOptions): Promise<void> {
+export async function readCommand(files: string[], options: ReadOptions, timeline = false): Promise<void> {
   options = applyConfigDefaults(options, getConfig());
+  options = { ...options, where: await resolveQuery(options) };
   setAsciiMode(options.ascii);
   if (options.compact && options.verbose) throw new Error("Options --compact and --verbose cannot be used together.");
   const tz = options.tz ? assertTimeZone(options.tz) : undefined;
@@ -47,13 +51,14 @@ export async function readCommand(files: string[], options: ReadOptions): Promis
   // Filters are applied to parsed output; unparsed lines only survive when no
   // level filter excludes UNKNOWN.
   const selected = applyFilter(result.entries, options);
-  const filtered = options.redact ? redactEntries(selected) : selected;
+  const ordered = timeline ? sortTimeline(selected, options.newestFirst) : selected;
+  const filtered = options.redact ? redactEntries(ordered) : ordered;
 
   for (const entry of filtered) {
     console.log(jsonl ? formatEntryJson(entry) : formatEntry(entry, tz, { showSource, icons: options.icons, timeFormat: options.timeFormat, mode: options.compact ? "compact" : options.verbose ? "verbose" : undefined }));
   }
 
-  if (!options.quiet && !jsonl) {
+  if (!timeline && !options.quiet && !jsonl) {
     console.log(
       formatSummary({
         totalLines: filtered.length,
@@ -62,7 +67,7 @@ export async function readCommand(files: string[], options: ReadOptions): Promis
     );
   }
 
-  if (options.top !== undefined && !jsonl) {
+  if (!timeline && options.top !== undefined && !jsonl) {
     const topN = Number.parseInt(options.top ?? "10", 10);
     if (Number.isNaN(topN) || topN < 0) {
       throw new Error(`Invalid --top value "${options.top}". Use a non-negative number.`);
@@ -83,6 +88,8 @@ export function registerReadCommand(program: Command): void {
     .argument("<files...>", "log file paths or glob patterns; \"-\" for stdin")
     .option("--level <levels>", 'filter by level(s), e.g. "error" or "error,warn"')
     .option("--where <query>", "structured filter expression")
+    .option("--query <name>", "apply a saved query")
+    .option("--queries-file <path>", "saved queries file", DEFAULT_QUERIES_FILE)
     .option("--grep <pattern>", "filter by text/regex match on message")
     .option(
       "--since <when>",
