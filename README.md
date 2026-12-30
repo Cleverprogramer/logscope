@@ -332,6 +332,7 @@ logscope scan huge.log.gz --groups 100 --level error --grep timeout --after 2026
 
 # Inspect metadata types and compare with a previous version.
 logscope schema after.jsonl --against before.jsonl --json
+logscope doctor 'logs/*.log' --stream --samples 3 --json
 
 # Export filtered entries or grouped summaries.
 logscope export app.log --level error --fields timestamp,level,message,metadata.service -o errors.csv
