@@ -1,4 +1,5 @@
 import type { LogEntry } from "../types.js";
+import { fieldAt } from "./fields.js";
 
 export interface SequencePair {
   before: LogEntry;
@@ -23,6 +24,7 @@ export function correlateSequence(
   before: RegExp,
   after: RegExp,
   windowMs: number,
+  keyField?: string,
 ): SequenceCorrelation {
   if (windowMs <= 0) return { beforeCount: 0, correlatedCount: 0, rate: 0, pairs: [] };
 
@@ -34,6 +36,8 @@ export function correlateSequence(
     const source = timestamped[i]!;
     const sourceText = `${source.level} ${source.message}`;
     if (!before.test(sourceText)) continue;
+    const sourceKey = keyField ? fieldAt(source.metadata, keyField) : undefined;
+    if (keyField && (sourceKey === undefined || sourceKey === null)) continue;
     beforeCount++;
 
     const sourceTime = source.timestamp!.getTime();
@@ -42,6 +46,7 @@ export function correlateSequence(
       const delayMs = candidate.timestamp!.getTime() - sourceTime;
       if (delayMs < 0) continue;
       if (delayMs > windowMs) break;
+      if (keyField && fieldAt(candidate.metadata, keyField) !== sourceKey) continue;
       if (after.test(`${candidate.level} ${candidate.message}`)) {
         pairs.push({ before: source, after: candidate, delayMs });
         break;
