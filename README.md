@@ -335,6 +335,8 @@ logscope schema after.jsonl --against before.jsonl --json
 logscope export app.log --level error --fields timestamp,level,message,metadata.service -o errors.csv
 logscope export app.log --kind services > services.csv
 logscope export huge.log --stream --fields timestamp,level,message > entries.csv
+logscope export huge.log --kind groups --stream --max-groups 200 > groups.csv
+logscope export huge.log --kind services --stream --max-services 500 > services.csv
 
 # Build fixed time buckets for dashboard or incident tooling.
 logscope timeseries huge.log --interval 5m --stream --json
