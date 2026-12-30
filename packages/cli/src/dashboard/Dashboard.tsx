@@ -13,6 +13,7 @@ import { bannerLines } from "./banner.js";
 import { fieldValues, matchesField, type FieldValue } from "./fields.js";
 import type { DashboardPanel } from "./layout.js";
 import { serviceSummaries } from "../analysis/performance.js";
+import type { AlertResult } from "../analysis/alert-rules.js";
 
 export interface DashboardProps {
   file: string;
@@ -23,6 +24,7 @@ export interface DashboardProps {
   icons?: boolean;
   panels?: DashboardPanel[];
   banner?: boolean;
+  alertResults?: AlertResult[];
   replayControls?: { onToggle: () => void; onSpeed: (factor: number) => void };
 }
 
@@ -71,7 +73,7 @@ function MouseControls({ onMouse }: { onMouse: (event: MouseEvent) => void }): n
  * message groups. ↑/↓ select a group, enter expands its line numbers,
  * q/ctrl+c quits.
  */
-export function Dashboard({ file, entries, activeFilters, theme, icons, panels = ["stats", "rate", "services", "groups", "entries"], banner = false, replayControls }: DashboardProps): React.ReactElement {
+export function Dashboard({ file, entries, activeFilters, theme, icons, panels = ["stats", "rate", "services", "alerts", "groups", "entries"], banner = false, alertResults = [], replayControls }: DashboardProps): React.ReactElement {
   const [selected, setSelected] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [browser, setBrowser] = useState(false);
@@ -222,6 +224,14 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
         <Text bold>service comparison <Text dimColor>(top 8 by traffic)</Text></Text>
         {services.length === 0 ? <Text dimColor>no service metadata found</Text> : services.map(row =>
           <Text key={row.service}>{row.service.padEnd(18).slice(0, 18)} {String(row.lines).padStart(6)} lines · {String(row.errors).padStart(4)} errors · {row.errorRate === null ? "n/a" : `${(row.errorRate * 100).toFixed(1)}%`.padStart(6)} · p95 {row.latency.p95 ?? "n/a"} ms</Text>)}
+      </Box>}
+
+      {panels.includes("alerts") && <Box flexDirection="column" marginBottom={1}>
+        <Text bold>alert rules <Text dimColor>(rolling windows)</Text></Text>
+        {alertResults.length === 0 ? <Text dimColor>no rules loaded · pass --rules &lt;file&gt;</Text> : alertResults.map(row =>
+          <Text key={row.name} color={row.triggered ? "red" : "green"}>
+            {row.triggered ? "ALERT" : "ok"} {row.name} · {row.metric} {row.value ?? "n/a"} / {row.threshold} · {row.samples} samples
+          </Text>)}
       </Box>}
 
       {panels.includes("groups") && <Box flexDirection="column">
