@@ -97,6 +97,7 @@ logscope read logs/*.log --exclude '*debug*' --level error,warn --grep 'database
 cat app.log | logscope read - --out jsonl > entries.ndjson
 logscope read app.log --tz America/New_York --time-format 'HH:mm:ss.SSS'
 logscope read app.log --format '{timestamp} [{level}] {message}'
+logscope export app.log --format jsonl --fields timestamp,level,message,metadata.service
 ```
 
 Use `--quiet` to hide the summary and `--top 20` to change the number of
