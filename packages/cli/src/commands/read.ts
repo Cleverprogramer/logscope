@@ -9,6 +9,7 @@ import { redactEntries } from "../redaction.js";
 import { setAsciiMode } from "../symbols.js";
 import { DEFAULT_QUERIES_FILE, resolveQuery, type QueryOptions } from "../saved-queries.js";
 import { sortTimeline } from "../timeline.js";
+import { getDisplayTimeZone } from "../time-display.js";
 
 export interface ReadOptions extends LevelFilterOptions, QueryOptions {
   /** Suppress the trailing summary line. */
@@ -33,11 +34,13 @@ export interface ReadOptions extends LevelFilterOptions, QueryOptions {
 
 /** `logscope read <files...>` — parse file(s)/globs/stdin and print entries. */
 export async function readCommand(files: string[], options: ReadOptions, timeline = false): Promise<void> {
+  const explicitTz = options.tz;
   options = applyConfigDefaults(options, getConfig());
   options = { ...options, where: await resolveQuery(options) };
   setAsciiMode(options.ascii);
   if (options.compact && options.verbose) throw new Error("Options --compact and --verbose cannot be used together.");
-  const tz = options.tz ? assertTimeZone(options.tz) : undefined;
+  const zone = explicitTz ?? getDisplayTimeZone() ?? options.tz;
+  const tz = zone ? assertTimeZone(zone) : undefined;
   const jsonl = options.out === "jsonl";
   if (options.out && options.out !== "jsonl" && options.out !== "text") {
     throw new Error(`Invalid --out "${options.out}". Use "text" or "jsonl".`);

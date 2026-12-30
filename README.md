@@ -60,6 +60,10 @@ the asset with `bun run demo:gif`.
 | `timeline` | Merge entries in timestamp order | `logscope timeline 'logs/*.log' --out jsonl` |
 | `query` | Manage reusable structured filters | `logscope query save errors 'level = error'` |
 | `snapshot` | Capture and reopen incident investigations | `logscope snapshot show incident.json` |
+| `bookmark` | List or remove saved dashboard entries | `logscope bookmark list` |
+| `trends` | Compare daily or weekly performance | `logscope trends app.log --period week --json` |
+| `batch` | Run analyses from a jobs file | `logscope batch jobs.json` |
+| `rotation` | Summarize numbered log rotations | `logscope rotation app.log --json` |
 | `tail` | Follow one file as lines arrive | `logscope tail app.log --alert-rate 10` |
 | `stats` | Print totals, levels, and top groups once | `logscope stats app.log --json` |
 | `dashboard` | Open the interactive live terminal UI | `logscope dashboard app.log --theme nord` |
@@ -292,6 +296,48 @@ The file contains the captured log content, so handle it like the source logs.
 Use `--json` for findings and capture details, and add `--entries` to include
 the entries. Existing files are never overwritten.
 
+### Comparing and reporting investigations
+
+```bash
+logscope snapshot compare before.json after.json --json
+logscope trends 'logs/*.log' --period week
+logscope flow app.log --diagram mermaid > services.mmd
+logscope flow app.log --diagram dot > services.dot
+logscope report app.log --template daily-report.json -o daily.md
+logscope batch jobs.json
+logscope rotation app.log
+```
+
+Snapshot comparisons include changes in totals, error rate, p95 latency, and
+message groups. Trends use UTC calendar days or weeks starting Monday and omit
+empty periods. Changes compare each period with the previous populated period.
+Service diagrams use observed parent and child spans. Edge labels count traces.
+
+Report templates are JSON files with optional `title`, `format` (`html` or
+`markdown`), `top`, and `bundle` fields. Titles accept `{date}` and
+`{sources}`. Explicit command options take precedence. HTML bundles require
+HTML output.
+
+```json
+{"title":"Daily report {date}","format":"markdown","top":5}
+```
+
+Batch jobs support `stats`, `brief`, and `trends`. File paths and globs are
+relative to the jobs file. Each job can include `filters` with `level`,
+`grep`, `where`, `since`, `after`, or `before`. Results are JSON, and a
+failed job makes the command exit with status 1.
+
+```json
+{"jobs":[
+  {"name":"overview","kind":"stats","files":["app.log"]},
+  {"name":"weekly","kind":"trends","period":"week","files":["logs/*.log"]}
+]}
+```
+
+`rotation` discovers numbered files such as `app.log.1` and
+`app.log.2.gz`. It reports time gaps, overlaps as negative gaps, and missing
+generation counts. Files without timestamps have unknown gaps.
+
 The dashboard shows summary boxes, a rate sparkline, ranked groups, and (when
 enabled) an entry browser. Keyboard controls:
 
@@ -303,6 +349,8 @@ enabled) an entry browser. Keyboard controls:
 | `e` | Toggle the entry browser |
 | `/` | Search levels and messages, then `Enter` to apply |
 | `n` / `N` | Move to the next or previous matching row in the entry browser |
+| `:` | Edit a structured filter, with Tab to accept a suggestion |
+| `b` | Toggle a bookmark for the selected entry |
 | `a` | Cycle the live error alert threshold |
 | `Esc` | Close search or return from a detail view |
 
@@ -310,6 +358,10 @@ Mouse click selects or expands a group, and the wheel scrolls the current
 list. SGR mouse support is enabled only while the dashboard is running.
 Search highlights matching text in the entry browser. Press `e` to open the
 browser or `/` to search it directly.
+Press Enter to apply a structured filter or Escape to cancel. Submit an empty
+filter to clear it. Bookmarks are stored in `.logscope-bookmarks.json` by
+default. Use `--bookmarks-file` to choose another file, and `logscope bookmark
+list` or `logscope bookmark remove <id>` to manage saved entries.
 
 ### Themes and display options
 
@@ -622,10 +674,17 @@ use the built-in defaults.
   `2026-08-20 09:00:01 ERROR Payment failed`.
 - JSON Lines with common aliases such as `timestamp`, `time`, `ts`, `level`,
   `severity`, `message`, and `msg`.
+- CSV files with a header row and a `message`, `msg`, or `text` column.
+  Use `timestamp` and `level` for the usual fields. Other columns become
+  metadata strings. Quoted commas, doubled quotes, and multiline fields are
+  supported. CSV also works with gzip and zstd in batch and streaming reads.
 - Multiple files, shell globs, stdin, and mixed formats in one input.
 
-Naive timestamps are treated as UTC for deterministic results. Use `--tz` to
-convert displayed times to an IANA timezone. `--time-format` accepts the
+Naive timestamps are treated as UTC for deterministic results. Set `tz` in
+`.logscoperc` or use `logscope --timezone America/New_York read app.log` to
+choose a display timezone. JSON timestamps and analysis windows remain in UTC.
+The `read --tz` option overrides the global display setting for that command.
+`--time-format` accepts the
 tokens `YYYY`, `MM`, `DD`, `HH`, `mm`, `ss`, and `SSS`.
 
 ## Design and development

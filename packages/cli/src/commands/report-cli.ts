@@ -8,6 +8,7 @@ import { makeFilter } from "../filter.js";
 import { computeStats, computeStreamStats, summarizeStats } from "./stats.js";
 import { renderHtmlReport, renderMarkdownReport, type ReportOptions } from "./report.js";
 import { performanceSummary } from "../analysis/performance.js";
+import { loadReportTemplate, reportTitle } from "../report-template.js";
 
 export interface ReportCommandOptions extends ReportOptions {
   /** Output path (.html default, .md for markdown). */
@@ -16,6 +17,8 @@ export interface ReportCommandOptions extends ReportOptions {
   bundle?: boolean;
   exclude?: string[];
   compare?: string;
+  template?: string;
+  title?: string;
 }
 
 /**
@@ -25,12 +28,17 @@ export async function reportCommand(
   files: string[],
   options: ReportCommandOptions,
 ): Promise<void> {
+  if (options.template) {
+    const template = await loadReportTemplate(options.template);
+    options = { ...options, title: options.title ?? template.title, top: options.top ?? template.top?.toString(),
+      bundle: options.bundle ?? template.bundle, md: options.md ?? (template.format === "markdown" ? true : undefined) };
+  }
   const markdown = Boolean(options.md) || (options.o?.endsWith(".md") ?? false);
   if (options.bundle && markdown) {
     throw new Error("--bundle requires HTML output; omit --md and use an .html output path");
   }
   if (options.compare && !options.bundle) throw new Error("--compare requires --bundle");
-  const title = files.join(", ");
+  const title = reportTitle(options.title, files);
   let content: string;
   if (options.bundle) {
     const result = await readLogFiles(files, { exclude: options.exclude });
@@ -64,6 +72,8 @@ export function registerReportCommand(program: Command): void {
     .description("Generate a self-contained HTML or Markdown report")
     .argument("<files...>", 'log file paths or glob patterns; "-" for stdin')
     .option("-o <path>", "output file (default: stdout)")
+    .option("--template <path>", "JSON report template")
+    .option("--title <title>", "report title with {sources} and {date} placeholders")
     .option("--bundle", "include an activity chart and recent entries in HTML")
     .option("--compare <file>", "include baseline comparison metrics in a bundle report")
     .option("--md", "render Markdown instead of HTML")
@@ -71,7 +81,7 @@ export function registerReportCommand(program: Command): void {
     .option("--since <when>", 'only include entries after this time ("30s", "2h", ISO date)')
     .option("--after <when>", 'window lower bound ("30s", "2h", ISO date)')
     .option("--before <when>", 'window upper bound ("30s", "2h", ISO date)')
-    .option("--top <n>", "max message groups to show", "10")
+    .option("--top <n>", "max message groups to show (default 10)")
     .option("--stream", "generate the summary with bounded memory and approximate groups")
     .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collect, [])
     .action(async (files: string[], options: ReportCommandOptions) => {

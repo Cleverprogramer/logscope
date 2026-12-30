@@ -4,6 +4,7 @@ import { readLogFiles } from "../reader.js";
 import { buildTraces, streamBuildTraces, aggregateTraces, type TraceGroup } from "../analysis/trace.js";
 import { renderWaterfall } from "../analysis/waterfall.js";
 import { formatDuration } from "../analysis/gaps.js";
+import { displayClock } from "../time-display.js";
 
 export interface TraceOptions {
   /** Custom ID regex; uses its first capture group when present. */
@@ -39,7 +40,7 @@ function levelSummary(group: TraceGroup): string {
 }
 
 function clockOf(entry: TraceGroup["entries"][number]): string {
-  return entry.timestamp ? entry.timestamp.toISOString().slice(11, 19) : "--:--:--";
+  return entry.timestamp ? displayClock(entry.timestamp) : "--:--:--";
 }
 
 /** Build the human-readable trace report lines (color painted separately). */

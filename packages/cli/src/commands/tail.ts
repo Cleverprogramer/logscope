@@ -13,6 +13,7 @@ import { setAsciiMode, symbol } from "../symbols.js";
 import { AlertNotificationGate, LiveAlertRuleEvaluator, validateAlertRules, type AlertResult } from "../analysis/alert-rules.js";
 import { sendAlertWebhook } from "../analysis/webhook.js";
 import { parseDurationMs } from "../filter.js";
+import { CsvLogParser, isCsvPath, parseCsvPrefix } from "../parser/csv.js";
 
 export interface TailOptions {
   /** Start by showing the last N existing lines (tail -n behavior). */
@@ -61,7 +62,8 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
   if ((options.webhook || options.silence?.length) && !options.rules) throw new Error("--webhook and --silence require --rules");
   setAsciiMode(options.ascii);
   // Fail fast with the friendly reader error if the file doesn't exist yet.
-  const { result: initial, offset, lineCount } = await readInitial(file);
+  const { result: initial, offset, lineCount, csvParser: initialCsvParser } = await readInitial(file);
+  let csvParser = initialCsvParser;
   const backLines = clampInt(options.n, DEFAULT_BACKREAD_LINES, 0, 10_000);
   const pollMs = clampInt(options.pollMs, 250, 50, 5_000);
   const alertThreshold = options.alertRate
@@ -112,17 +114,19 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
   })) {
     if (text === "__TRUNCATED__") {
       lastEntry = null;
+      if (csvParser) csvParser = new CsvLogParser();
       console.log(chalk.yellow(`${symbol("⟳", "~")} file truncated/rotated, re-reading from start`));
       continue;
     }
 
     // Stack frames fold into the previous entry instead of standing alone.
-    if (isContinuation(text) && lastEntry && !lastEntry.unparsed) {
+    if (!csvParser && isContinuation(text) && lastEntry && !lastEntry.unparsed) {
       lastEntry.message += `\n${text}`;
       console.log(painter().dim(`      ${symbol("⤷", "->")} ${text.trim()}`));
       seenCount += 1;
     } else {
-      const entry = parseArrivedLine(text, line);
+      const entry = csvParser ? csvParser.push(text, line) : parseArrivedLine(text, line);
+      if (!entry) continue;
       console.log(jsonl ? formatEntryJson(entry) : formatEntry(entry, tz, { icons: options.icons, timeFormat: options.timeFormat, mode: options.compact ? "compact" : options.verbose ? "verbose" : undefined }));
       seenCount += 1;
       if (!entry.unparsed) lastEntry = entry;
@@ -174,18 +178,22 @@ function printTriggeredRules(results: AlertResult[], file: string, notify = fals
 }
 
 async function readInitial(path: string) {
+  let bytes: Buffer;
   try {
-    const bytes = Buffer.from(await Bun.file(path).arrayBuffer());
-    const offset = bytes.lastIndexOf(10) + 1;
-    const complete = bytes.subarray(0, offset);
-    return {
-      result: parseLog(complete.toString("utf8")),
-      offset,
-      lineCount: complete.reduce((count, byte) => count + (byte === 10 ? 1 : 0), 0),
-    };
+    bytes = Buffer.from(await Bun.file(path).arrayBuffer());
   } catch {
     throw new Error(`file not found: ${path}`);
   }
+  const offset = bytes.lastIndexOf(10) + 1;
+  const complete = bytes.subarray(0, offset);
+  const text = complete.toString("utf8");
+  const csv = isCsvPath(path) ? parseCsvPrefix(text) : null;
+  return {
+    result: csv?.result ?? parseLog(text),
+    csvParser: csv?.parser ?? null,
+    offset,
+    lineCount: complete.reduce((count, byte) => count + (byte === 10 ? 1 : 0), 0),
+  };
 }
 
 function clampInt(value: string | undefined, fallback: number, min: number, max: number): number {

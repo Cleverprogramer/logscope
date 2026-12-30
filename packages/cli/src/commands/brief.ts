@@ -8,6 +8,7 @@ import { findGaps, formatDuration } from "../analysis/gaps.js";
 import { detectSpikes } from "../analysis/anomalies.js";
 import { parseDurationMs, parseTimeBound } from "../filter.js";
 import type { LogEntry, LogLevel } from "../types.js";
+import { displayClock, displayReportTime } from "../time-display.js";
 
 export interface BriefOptions {
   /** Max error groups to surface. */
@@ -178,7 +179,7 @@ export function computeBrief(entries: LogEntry[], options: BriefOptions = {}): B
 export function renderBrief(file: string, report: BriefReport): string[] {
   const lines: string[] = [];
   const range = report.timeRange.first
-    ? `${report.timeRange.first.slice(11, 19)} → ${report.timeRange.last!.slice(11, 19)}` +
+    ? `${displayClock(report.timeRange.first)} → ${displayClock(report.timeRange.last!)}` +
       (report.spanMs !== null ? ` (${formatDuration(report.spanMs)})` : "")
     : "no timestamps";
   const rate = report.errorRate === null ? "n/a" : `${(report.errorRate * 100).toFixed(1)}%`;
@@ -228,7 +229,7 @@ export function renderBrief(file: string, report: BriefReport): string[] {
 
   lines.push(
     report.spike
-      ? `spike: ${report.spike.count} errors around ${report.spike.from.slice(11, 19)}` +
+      ? `spike: ${report.spike.count} errors around ${displayClock(report.spike.from)}` +
           (report.spike.score !== null ? ` (z=${report.spike.score.toFixed(1)})` : " (z=∞)")
       : "spike: no error-rate anomalies",
   );
@@ -242,7 +243,7 @@ export function renderBrief(file: string, report: BriefReport): string[] {
 
 /** Markdown table for incident reports (Slack/Jira-friendly). */
 export function renderBriefMarkdown(file: string, report: BriefReport): string {
-  const range = report.timeRange.first ? `${report.timeRange.first} → ${report.timeRange.last}` : "n/a";
+  const range = report.timeRange.first ? `${displayReportTime(report.timeRange.first)} → ${displayReportTime(report.timeRange.last)}` : "n/a";
   const rate = report.errorRate === null ? "n/a" : `${(report.errorRate * 100).toFixed(1)}%`;
   const span = report.spanMs !== null ? formatDuration(report.spanMs) : "n/a";
   const rpm = report.ratePerMin !== null ? report.ratePerMin.toFixed(1) : "n/a";
@@ -257,7 +258,7 @@ export function renderBriefMarkdown(file: string, report: BriefReport): string {
   lines.push(`| Rate | ${rpm}/min |`);
   lines.push(`| Levels | ${report.levels.ERROR} err, ${report.levels.WARN} warn, ${report.levels.INFO} info |`);
   lines.push(`| Longest silence | ${report.longestGapMs !== null ? formatDuration(report.longestGapMs) : "n/a"} |`);
-  lines.push(`| Spike | ${report.spike ? `${report.spike.count} errors @ ${report.spike.from} (z=${report.spike.score ?? "∞"})` : "none"} |`);
+  lines.push(`| Spike | ${report.spike ? `${report.spike.count} errors @ ${displayReportTime(report.spike.from)} (z=${report.spike.score ?? "∞"})` : "none"} |`);
   if (report.topErrors.length > 0) {
     lines.push("");
     lines.push(`## Top Errors`);

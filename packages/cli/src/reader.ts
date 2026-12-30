@@ -2,6 +2,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { basename } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { parseLog } from "./parser/index.js";
+import { isCsvPath, parseCsvLog } from "./parser/csv.js";
 import type { ParseOptions, ParseResult } from "./types.js";
 
 const BINARY_SAMPLE_BYTES = 8 * 1024;
@@ -102,7 +103,7 @@ export async function readLogFile(path: string, options: ParseOptions = {}): Pro
     throw new Error(`could not read ${path}: ${error instanceof Error ? error.message : error}`);
   }
 
-  return parseLog(content, options);
+  return isCsvPath(path) ? parseCsvLog(content) : parseLog(content, options);
 }
 
 /** Expand one CLI path argument into concrete file paths (glob-aware). */

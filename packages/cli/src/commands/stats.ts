@@ -7,6 +7,7 @@ import { groupEntries, type LogGroup } from "../grouping/index.js";
 import { readLogFiles } from "../reader.js";
 import { streamSummary } from "../stream.js";
 import type { LogEntry, LogLevel } from "../types.js";
+import { displayTimestamp } from "../time-display.js";
 
 export interface StatsOptions extends LevelFilterOptions {
   /** Emit machine-readable JSON instead of the human report. */
@@ -136,8 +137,8 @@ export function renderReport(file: string, report: StatsReport): void {
   if (report.timeRange.first) {
     console.log(
       chalk.dim(
-        `time range: ${report.timeRange.first.replace("T", " ").slice(0, 19)} → ` +
-          `${report.timeRange.last!.replace("T", " ").slice(0, 19)}`,
+        `time range: ${displayTimestamp(report.timeRange.first)} → ` +
+          `${displayTimestamp(report.timeRange.last!)}`,
       ),
     );
   }
