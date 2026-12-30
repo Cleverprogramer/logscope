@@ -150,3 +150,23 @@ describe("makeFilter", () => {
     });
   });
 });
+
+import { compileQuery } from "../src/query.js";
+
+describe("structured query", () => {
+  const entry = {
+    line: 2, raw: "ERROR failed", message: "failed for user", level: "ERROR" as const,
+    timestamp: new Date("2026-01-01T00:00:00Z"), unparsed: false,
+    metadata: { service: { name: "api" }, count: 4 },
+  };
+  test("combines metadata, text and numeric predicates with precedence", () => {
+    const matches = compileQuery('level = error AND service.name = api AND (count >= 4 OR message =~ timeout)');
+    expect(matches(entry)).toBe(true);
+    expect(compileQuery('level=info OR count=4 AND service.name=api')(entry)).toBe(true);
+  });
+  test("reports malformed expressions and treats missing fields as no match", () => {
+    expect(compileQuery("missing = x")(entry)).toBe(false);
+    expect(() => compileQuery("level =")).toThrow();
+    expect(() => compileQuery("message =~ [")).toThrow();
+  });
+});

@@ -35,7 +35,10 @@ export async function* streamLines(chunks: AsyncIterable<Uint8Array>, maxChars =
 }
 
 export async function* fileChunks(path: string): AsyncGenerator<Uint8Array> {
-  if (/\.z(?:st|std)$/i.test(path)) throw new Error("streaming zstd is unavailable; decompress the file first");
+  if (/\.z(?:st|std)$/i.test(path)) {
+    yield* zstdChunks(path);
+    return;
+  }
   const stream = path === "-" ? Bun.stdin.stream() : Bun.file(path).stream();
   const input = /\.(gz|gzip)$/i.test(path)
     ? stream.pipeThrough(new DecompressionStream("gzip")) : stream;
@@ -93,7 +96,8 @@ export class BoundedGroups {
   }
 }
 
-export async function scanLogs(paths: string[], capacity: number, formatTemplate?: string) {
+export async function scanLogs(paths: string[], capacity: number, formatTemplate?: string,
+  matches: (entry: LogEntry) => boolean = () => true) {
   const groups = new BoundedGroups(capacity);
   const levels: Record<LogLevel, number> = { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, UNKNOWN: 0 };
   let lines = 0, entries = 0, unparsed = 0;
@@ -107,6 +111,7 @@ export async function scanLogs(paths: string[], capacity: number, formatTemplate
       line++;
       if (parsed.unparsed && previousParsed && isContinuation(raw)) continue;
       previousParsed = !parsed.unparsed;
+      if (!matches(parsed)) continue;
       entries++; levels[parsed.level]++;
       if (parsed.unparsed) unparsed++;
       if (parsed.timestamp) {
@@ -126,6 +131,7 @@ export interface StreamOptions {
   matches?: (entry: LogEntry) => boolean;
   includeServices?: boolean;
   serviceField?: string;
+  serviceMap?: Record<string, string>;
 }
 
 export interface StreamSummary {
@@ -201,7 +207,8 @@ export async function streamSummary(paths: string[], options: StreamOptions = {}
         const candidate = path ? fieldAt(entry.metadata, path) :
           fieldAt(entry.metadata, "service.name") ?? fieldAt(entry.metadata, "service") ??
           fieldAt(entry.metadata, "app") ?? fieldAt(entry.metadata, "application");
-        const service = typeof candidate === "string" && candidate.trim() ? candidate.trim() : "unknown";
+        const source = typeof candidate === "string" && candidate.trim() ? candidate.trim() : "unknown";
+        const service = options.serviceMap?.[source] ?? source;
         let row = serviceRows.get(service);
         if (!row) { row = { lines: 0, errors: 0, latency: new LogHistogram() }; serviceRows.set(service, row); }
         row.lines++;
@@ -231,4 +238,38 @@ function extractStreamDurations(entry: LogEntry): number[] {
     found.push(Number(match[1]) * scale);
   }
   return found;
+}
+
+async function* zstdChunks(path: string): AsyncGenerator<Uint8Array> {
+  let process: ReturnType<typeof Bun.spawn>;
+  try {
+    process = Bun.spawn(["zstd", "--quiet", "--decompress", "--stdout", path], {
+      stdout: "pipe", stderr: "pipe",
+    });
+  } catch {
+    throw new Error("streaming zstd requires the zstd command line tool");
+  }
+  const stdout = process.stdout;
+  const stderr = process.stderr;
+  if (!stdout || typeof stdout === "number" || !stderr || typeof stderr === "number") {
+    process.kill();
+    await process.exited;
+    throw new Error("zstd process did not provide streaming output");
+  }
+  const errorOutput = new Response(stderr).text();
+  const reader = stdout.getReader();
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      yield result.value;
+    }
+    const status = await process.exited;
+    const detail = (await errorOutput).trim();
+    if (status !== 0) throw new Error("could not stream zstd file " + path + (detail ? ": " + detail : ""));
+  } finally {
+    reader.releaseLock();
+    if (process.exitCode === null) process.kill();
+    await process.exited;
+  }
 }

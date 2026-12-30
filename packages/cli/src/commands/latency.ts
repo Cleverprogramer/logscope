@@ -81,6 +81,7 @@ export function registerLatencyCommand(program: Command): void {
     .argument("<files...>", 'log file paths or glob patterns; "-" for stdin')
     .option("--stream", "analyze large files with approximate bounded-memory percentiles")
     .option("--level <levels>", 'filter by level(s), e.g. "warn,error"')
+    .option("--where <query>", "structured filter expression")
     .option("--grep <pattern>", "filter by text/regex match")
     .option("--after <when>", 'window lower bound ("30s", "2h", ISO date)')
     .option("--before <when>", 'window upper bound ("30s", "2h", ISO date)')
