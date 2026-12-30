@@ -51,6 +51,7 @@ import { registerServiceSpikesCommand } from "./commands/service-spikes.js";
 import { registerReleaseCompareCommand } from "./commands/release-compare.js";
 import { registerSpansCommand } from "./commands/spans.js";
 import { registerFlowCommand } from "./commands/flow.js";
+import { registerSourceCommand } from "./commands/source.js";
 
 const program = new Command();
 
@@ -100,6 +101,7 @@ registerServiceSpikesCommand(program);
 registerReleaseCompareCommand(program);
 registerSpansCommand(program);
 registerFlowCommand(program);
+registerSourceCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
