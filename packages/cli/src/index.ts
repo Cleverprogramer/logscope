@@ -33,6 +33,8 @@ import { registerScanCommand } from "./commands/scan.js";
 
 import { registerSchemaCommand } from "./commands/schema.js";
 
+import { registerAnnotationCommand } from "./commands/annotation.js";
+
 const program = new Command();
 
 program
@@ -63,6 +65,7 @@ registerBudgetCommand(program);
 registerServicesCommand(program);
 registerScanCommand(program);
 registerSchemaCommand(program);
+registerAnnotationCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
