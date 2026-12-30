@@ -442,7 +442,10 @@ logscope service-spikes app.log --bucket 1m --level error --json
 ```
 
 Tail and dashboard evaluate the same rolling alert rules as new entries arrive.
-Webhook delivery posts triggered rule results as JSON. `tail --silence` and
+Webhook delivery posts triggered rule results as JSON and retries network
+failures, HTTP 429, and server errors up to three attempts. `Retry-After` is
+honored within a two-second cap; ordinary client errors fail immediately.
+`tail --silence` and
 `tail --dedupe-window` suppress repeated notifications per rule; a rule can
 also define its own `cooldown` duration. Service-spike confidence is a
 heuristic based on robust-score strength and the number of baseline buckets.
