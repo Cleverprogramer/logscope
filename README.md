@@ -295,6 +295,7 @@ logscope baseline app.log --window 1h --json
 
 # Plot request events on an elapsed-time axis
 logscope trace app.log --waterfall
+logscope trace huge.log --stream --max-traces 20000 --events 5 --aggregate
 
 # Save and reopen a dashboard configuration
 logscope workspace save morning.json 'logs/*.log' --level error,warn --panels stats,groups,entries
