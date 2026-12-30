@@ -47,6 +47,7 @@ import { registerDoctorCommand } from "./commands/doctor.js";
 import { registerRoutesCommand } from "./commands/routes.js";
 import { registerSloCommand } from "./commands/slo.js";
 import { registerAlertsCommand } from "./commands/alerts.js";
+import { registerServiceSpikesCommand } from "./commands/service-spikes.js";
 
 const program = new Command();
 
@@ -92,6 +93,7 @@ registerDoctorCommand(program);
 registerRoutesCommand(program);
 registerSloCommand(program);
 registerAlertsCommand(program);
+registerServiceSpikesCommand(program);
 registerWorkspaceCommand(program);
 registerDashboardCommand(program);
 
