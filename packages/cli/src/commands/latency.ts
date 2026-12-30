@@ -3,10 +3,12 @@ import chalk from "chalk";
 import { painter } from "../color.js";
 import { readLogFiles } from "../reader.js";
 import { makeFilter, type LevelFilterOptions } from "../filter.js";
-import { streamSummary } from "../stream.js";\nimport { extractDurations, extractRoute, summarize, type LatencyStats } from "../analysis/latency.js";
+import { streamSummary } from "../stream.js";
+import { extractDurations, extractRoute, summarize, type LatencyStats } from "../analysis/latency.js";
 
 export interface LatencyOptions extends LevelFilterOptions {
-  exclude?: string[];\n  stream?: boolean;
+  exclude?: string[];
+  stream?: boolean;
 }
 
 interface RouteBucket {
@@ -30,7 +32,7 @@ function renderRow(label: string, stats: LatencyStats): string {
 export async function latencyCommand(files: string[], options: LatencyOptions): Promise<void> {
   if (options.stream) {
     const summary = await streamSummary(files, { matches: makeFilter(options) });
-    console.log(chalk.bold.underline(\`logscope latency — \${files.join(", ")}\`));
+    console.log(chalk.bold.underline(`logscope latency — ${files.join(", ")}`));
     console.log(chalk.dim("approximate bounded-memory latency percentiles"));
     console.log(renderRow("overall", summary.durations));
     return;
@@ -77,7 +79,8 @@ export function registerLatencyCommand(program: Command): void {
     .command("latency")
     .description("Extract durations from messages and compute p50/p95/p99")
     .argument("<files...>", 'log file paths or glob patterns; "-" for stdin')
-    .option("--stream", "analyze large files with approximate bounded-memory percentiles")\n    .option("--level <levels>", 'filter by level(s), e.g. "warn,error"')
+    .option("--stream", "analyze large files with approximate bounded-memory percentiles")
+    .option("--level <levels>", 'filter by level(s), e.g. "warn,error"')
     .option("--grep <pattern>", "filter by text/regex match")
     .option("--after <when>", 'window lower bound ("30s", "2h", ISO date)')
     .option("--before <when>", 'window upper bound ("30s", "2h", ISO date)')

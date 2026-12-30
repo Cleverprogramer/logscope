@@ -4,7 +4,8 @@ import { applyConfigDefaults, getConfig } from "../config.js";
 import { makeFilter, type LevelFilterOptions } from "../filter.js";
 import { formatGroups } from "../format.js";
 import { groupEntries, type LogGroup } from "../grouping/index.js";
-import { readLogFiles } from "../reader.js";\nimport { streamSummary } from "../stream.js";
+import { readLogFiles } from "../reader.js";
+import { streamSummary } from "../stream.js";
 import type { LogEntry, LogLevel } from "../types.js";
 
 export interface StatsOptions extends LevelFilterOptions {
@@ -12,7 +13,8 @@ export interface StatsOptions extends LevelFilterOptions {
   json?: boolean;
   /** Max groups to include in the report. */
   top?: string;
-  exclude?: string[];\n  stream?: boolean;
+  exclude?: string[];
+  stream?: boolean;
 }
 
 export interface StatsReport {
@@ -169,7 +171,8 @@ export function registerStatsCommand(program: Command): void {
     .option("--before <when>", 'window upper bound ("30s", "2h", ISO date)')
     .option("--top <n>", "max message groups to show", "10")
     .option("--exclude <glob>", "exclude matching input files; repeat or comma-separate", collect, [])
-    .option("--stream", "analyze large files with bounded memory and approximate group counts")\n    .option("--json", "output machine-readable JSON")
+    .option("--stream", "analyze large files with bounded memory and approximate group counts")
+    .option("--json", "output machine-readable JSON")
     .action(async (files: string[], options: StatsOptions) => {
       try {
         await statsCommand(files, options);

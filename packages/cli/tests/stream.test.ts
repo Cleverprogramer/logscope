@@ -53,7 +53,7 @@ test("stream summary supplies stats, latency and per-service metrics", async () 
   const dir = await mkdtemp(join(tmpdir(), "logscope-summary-"));
   const file = join(dir, "events.jsonl");
   try {
-    await writeFile(file, '{"time":"2026-01-01T00:00:00Z","level":"INFO","message":"done 10ms","service":{"name":"api"}}\\n{"time":"2026-01-01T00:00:01Z","level":"ERROR","message":"done 20ms","service":{"name":"api"}}\\n');
+    await writeFile(file, '{"time":"2026-01-01T00:00:00Z","level":"INFO","message":"done 10ms","service":{"name":"api"}}\n{"time":"2026-01-01T00:00:01Z","level":"ERROR","message":"done 20ms","service":{"name":"api"}}\n');
     const summary = await (await import("../src/stream.js")).streamSummary([file], { includeServices: true });
     expect(summary.totalLines).toBe(2);
     expect(summary.durations.count).toBe(2);

@@ -1,7 +1,8 @@
 import type { Command } from "commander";
 import { readLogFiles } from "../reader.js";
 import { makeFilter, type LevelFilterOptions } from "../filter.js";
-import { streamSummary } from "../stream.js";\nimport { serviceSummaries } from "../analysis/performance.js";
+import { streamSummary } from "../stream.js";
+import { serviceSummaries } from "../analysis/performance.js";
 
 export function registerServicesCommand(program: Command) {
   program.command("services").description("Compare traffic, latency and errors by service")

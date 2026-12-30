@@ -1,7 +1,8 @@
 import { parseLog, isContinuation } from "./parser/index.js";
 import { unknownEntry } from "./parser/plain.js";
 import { messageSignature } from "./grouping/index.js";
-import type { LogEntry, LogLevel } from "./types.js";\nimport { fieldAt } from "./analysis/fields.js";
+import type { LogEntry, LogLevel } from "./types.js";
+import { fieldAt } from "./analysis/fields.js";
 
 /** Split UTF-8 input without retaining an arbitrarily long physical line. */
 export async function* streamLines(chunks: AsyncIterable<Uint8Array>, maxChars = 65536): AsyncGenerator<string> {
@@ -122,7 +123,9 @@ export async function scanLogs(paths: string[], capacity: number, formatTemplate
 export interface StreamOptions {
   groups?: number;
   formatTemplate?: string;
-  matches?: (entry: LogEntry) => boolean;\n  includeServices?: boolean;\n  serviceField?: string;
+  matches?: (entry: LogEntry) => boolean;
+  includeServices?: boolean;
+  serviceField?: string;
 }
 
 export interface StreamSummary {
@@ -170,7 +173,8 @@ export async function streamSummary(paths: string[], options: StreamOptions = {}
   const capacity = options.groups ?? 100;
   const groups = new BoundedGroups(capacity);
   const levels: Record<LogLevel, number> = { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, UNKNOWN: 0 };
-  const histogram = new LogHistogram();\n  const serviceRows = new Map<string, { lines: number; errors: number; latency: LogHistogram }>();
+  const histogram = new LogHistogram();
+  const serviceRows = new Map<string, { lines: number; errors: number; latency: LogHistogram }>();
   const matches = options.matches ?? (() => true);
   let totalLines = 0, unparsedLines = 0, first: number | null = null, last: number | null = null;
   if (paths.filter(path => path === "-").length > 1) throw new Error("stdin may only be read once");
