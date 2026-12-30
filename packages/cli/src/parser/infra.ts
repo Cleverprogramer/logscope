@@ -1,4 +1,6 @@
 import type { LogEntry, LogLevel } from "../types.js";
+import { parseJsonLine } from "./json.js";
+import { parsePlainLine } from "./plain.js";
 
 export interface ParsedInfra {
   raw: string;
@@ -104,7 +106,40 @@ export function parseCriLine(raw: string): ParsedInfra | null {
   };
 }
 
+/** Docker's json-file driver envelope: {log, stream, time}. */
+export function parseDockerJsonFileLine(raw: string): ParsedInfra | null {
+  if (!raw.trimStart().startsWith("{")) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.log !== "string" || (record.stream !== "stdout" && record.stream !== "stderr")) return null;
+
+  const message = record.log.replace(/\n+$/, "");
+  const embedded = parseJsonLine(message) ?? parsePlainLine(message);
+  const outerTime = typeof record.time === "string" ? new Date(record.time) : null;
+  const timestamp = outerTime && !Number.isNaN(outerTime.getTime()) ? outerTime : embedded?.timestamp ?? null;
+  const metadata: Record<string, unknown> = { stream: record.stream };
+  for (const [key, field] of Object.entries(record)) {
+    if (key !== "log" && key !== "stream" && key !== "time") metadata[key] = field;
+  }
+  Object.assign(metadata, embedded?.metadata);
+
+  return {
+    raw,
+    timestamp,
+    level: embedded && embedded.level !== "UNKNOWN" ? embedded.level : record.stream === "stderr" ? "WARN" : "INFO",
+    message: embedded?.message ?? message,
+    metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
+    unparsed: false,
+  };
+}
+
 /** Try each infra parser in order; first match wins. */
 export function parseInfraLine(raw: string): ParsedInfra | null {
-  return parseSyslogLine(raw) ?? parseAccessLogLine(raw) ?? parseCriLine(raw);
+  return parseDockerJsonFileLine(raw) ?? parseSyslogLine(raw) ?? parseAccessLogLine(raw) ?? parseCriLine(raw);
 }

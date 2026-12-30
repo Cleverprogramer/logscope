@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseSyslogLine, parseAccessLogLine, parseCriLine } from "../src/parser/infra.js";
+import { parseSyslogLine, parseAccessLogLine, parseCriLine, parseDockerJsonFileLine } from "../src/parser/infra.js";
 import { parseLog } from "../src/parser/index.js";
 
 describe("syslog", () => {
@@ -56,15 +56,44 @@ describe("kubernetes CRI", () => {
   });
 });
 
+describe("Docker json-file", () => {
+  test("unwraps stream, timestamp, message, and extra envelope fields", () => {
+    const line = JSON.stringify({
+      log: "worker ready\n",
+      stream: "stdout",
+      time: "2026-08-20T09:00:04.123456789Z",
+      container_id: "abc123",
+    });
+    const parsed = parseDockerJsonFileLine(line)!;
+    expect(parsed.message).toBe("worker ready");
+    expect(parsed.timestamp?.toISOString()).toBe("2026-08-20T09:00:04.123Z");
+    expect(parsed.level).toBe("INFO");
+    expect(parsed.metadata).toEqual({ stream: "stdout", container_id: "abc123" });
+  });
+
+  test("uses embedded structured level and falls back to warning for stderr", () => {
+    const structured = parseDockerJsonFileLine(JSON.stringify({
+      log: '{"level":"error","message":"database unavailable"}\n',
+      stream: "stdout",
+      time: "2026-08-20T09:00:04Z",
+    }))!;
+    expect(structured.level).toBe("ERROR");
+    expect(structured.message).toBe("database unavailable");
+    expect(parseDockerJsonFileLine(JSON.stringify({ log: "permission denied\n", stream: "stderr", time: "bad" }))?.level).toBe("WARN");
+    expect(parseDockerJsonFileLine('{"log":4,"stream":"stdout"}')).toBeNull();
+  });
+});
+
 describe("infra formats inside parseLog fallback chain", () => {
   test("mixed infra file parses without unparsed lines", () => {
     const content = [
       "<13>Aug 20 09:00:01 web01 sshd[412]: Failed password for root",
       '203.0.113.42 - - [20/Aug/2026:09:00:02 +0000] "GET /health HTTP/1.1" 200 2',
       "2026-08-20T09:00:03.123456789Z stdout F container says hi",
+      JSON.stringify({ log: "docker says hi\n", stream: "stdout", time: "2026-08-20T09:00:04Z" }),
     ].join("\n");
     const result = parseLog(content);
-    expect(result.totalLines).toBe(3);
+    expect(result.totalLines).toBe(4);
     expect(result.unparsedLines).toBe(0);
   });
 });

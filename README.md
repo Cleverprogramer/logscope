@@ -86,6 +86,8 @@ All file-taking commands accept multiple paths and shell globs where shown;
 comma-separated `--exclude <glob>` patterns, matching either the expanded path
 or its basename. Input files can mix plain-text and JSONL records. Unparseable
 lines are retained as `UNKNOWN` entries so one bad line never aborts a run.
+Docker `json-file` envelopes (`log`, `stream`, and `time`) are unwrapped as
+log entries while preserving stream and container metadata.
 
 ## Parsing and filtering
 
