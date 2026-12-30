@@ -131,6 +131,7 @@ export interface StreamOptions {
   matches?: (entry: LogEntry) => boolean;
   includeServices?: boolean;
   serviceField?: string;
+  serviceMap?: Record<string, string>;
 }
 
 export interface StreamSummary {
@@ -206,7 +207,8 @@ export async function streamSummary(paths: string[], options: StreamOptions = {}
         const candidate = path ? fieldAt(entry.metadata, path) :
           fieldAt(entry.metadata, "service.name") ?? fieldAt(entry.metadata, "service") ??
           fieldAt(entry.metadata, "app") ?? fieldAt(entry.metadata, "application");
-        const service = typeof candidate === "string" && candidate.trim() ? candidate.trim() : "unknown";
+        const source = typeof candidate === "string" && candidate.trim() ? candidate.trim() : "unknown";
+        const service = options.serviceMap?.[source] ?? source;
         let row = serviceRows.get(service);
         if (!row) { row = { lines: 0, errors: 0, latency: new LogHistogram() }; serviceRows.set(service, row); }
         row.lines++;

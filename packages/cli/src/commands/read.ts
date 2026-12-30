@@ -5,6 +5,7 @@ import { applyFilter, type LevelFilterOptions } from "../filter.js";
 import { assertTimeZone, formatEntry, formatEntryJson, formatGroups, formatSummary } from "../format.js";
 import { groupEntries } from "../grouping/index.js";
 import { readLogFiles } from "../reader.js";
+import { redactEntries } from "../redaction.js";
 import { setAsciiMode } from "../symbols.js";
 
 export interface ReadOptions extends LevelFilterOptions {
@@ -24,6 +25,7 @@ export interface ReadOptions extends LevelFilterOptions {
   icons?: boolean;
   timeFormat?: string;
   exclude?: string[];
+  redact?: boolean;
 }
 
 /** `logscope read <files...>` — parse file(s)/globs/stdin and print entries. */
@@ -44,7 +46,8 @@ export async function readCommand(files: string[], options: ReadOptions): Promis
 
   // Filters are applied to parsed output; unparsed lines only survive when no
   // level filter excludes UNKNOWN.
-  const filtered = applyFilter(result.entries, options);
+  const selected = applyFilter(result.entries, options);
+  const filtered = options.redact ? redactEntries(selected) : selected;
 
   for (const entry of filtered) {
     console.log(jsonl ? formatEntryJson(entry) : formatEntry(entry, tz, { showSource, icons: options.icons, timeFormat: options.timeFormat, mode: options.compact ? "compact" : options.verbose ? "verbose" : undefined }));
@@ -100,6 +103,7 @@ export function registerReadCommand(program: Command): void {
     .option("--verbose", "include full metadata and multiline details")
     .option("--ascii", "use ASCII-only symbols")
     .option("--icons", "prefix levels with semantic icons")
+    .option("--redact", "mask common credentials and email addresses in output")
     .option("--time-format <pattern>", "timestamp tokens: YYYY MM DD HH mm ss SSS")
     .action(async (files: string[], options: ReadOptions) => {
       try {

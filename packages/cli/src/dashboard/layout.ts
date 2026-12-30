@@ -1,4 +1,4 @@
-export const DASHBOARD_PANELS = ["stats", "rate", "groups", "entries"] as const;
+export const DASHBOARD_PANELS = ["stats", "rate", "services", "groups", "entries"] as const;
 export type DashboardPanel = (typeof DASHBOARD_PANELS)[number];
 
 export function resolvePanels(panels?: string[]): DashboardPanel[] {

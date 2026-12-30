@@ -12,6 +12,7 @@ import { levelIcon, symbol } from "../symbols.js";
 import { bannerLines } from "./banner.js";
 import { fieldValues, matchesField, type FieldValue } from "./fields.js";
 import type { DashboardPanel } from "./layout.js";
+import { serviceSummaries } from "../analysis/performance.js";
 
 export interface DashboardProps {
   file: string;
@@ -70,7 +71,7 @@ function MouseControls({ onMouse }: { onMouse: (event: MouseEvent) => void }): n
  * message groups. ↑/↓ select a group, enter expands its line numbers,
  * q/ctrl+c quits.
  */
-export function Dashboard({ file, entries, activeFilters, theme, icons, panels = ["stats", "rate", "groups", "entries"], banner = false, replayControls }: DashboardProps): React.ReactElement {
+export function Dashboard({ file, entries, activeFilters, theme, icons, panels = ["stats", "rate", "services", "groups", "entries"], banner = false, replayControls }: DashboardProps): React.ReactElement {
   const [selected, setSelected] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [browser, setBrowser] = useState(false);
@@ -99,6 +100,7 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
   }, [entries]);
 
   const groups = useMemo(() => groupEntries(entries), [entries]);
+  const services = useMemo(() => serviceSummaries(entries).slice(0, 8), [entries]);
   const visibleEntries = useMemo(() => filterEntries(field ? entries.filter(e => matchesField(e, field)) : entries, query), [entries, query, field]);
   const recentErrors = recentErrorCount(entries, Date.now());
 
@@ -214,6 +216,12 @@ export function Dashboard({ file, entries, activeFilters, theme, icons, panels =
         ) : (
           <Text dimColor>(no timestamped entries yet)</Text>
         )}
+      </Box>}
+
+      {panels.includes("services") && <Box flexDirection="column" marginBottom={1}>
+        <Text bold>service comparison <Text dimColor>(top 8 by traffic)</Text></Text>
+        {services.length === 0 ? <Text dimColor>no service metadata found</Text> : services.map(row =>
+          <Text key={row.service}>{row.service.padEnd(18).slice(0, 18)} {String(row.lines).padStart(6)} lines · {String(row.errors).padStart(4)} errors · {row.errorRate === null ? "n/a" : `${(row.errorRate * 100).toFixed(1)}%`.padStart(6)} · p95 {row.latency.p95 ?? "n/a"} ms</Text>)}
       </Box>}
 
       {panels.includes("groups") && <Box flexDirection="column">
