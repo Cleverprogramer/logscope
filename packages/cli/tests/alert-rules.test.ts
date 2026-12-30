@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { evaluateAlertRules, streamEvaluateAlertRules, validateAlertRules } from "../src/analysis/alert-rules.js";
+import { AlertNotificationGate, evaluateAlertRules, LiveAlertRuleEvaluator, streamEvaluateAlertRules, unsilencedAlerts, validateAlertRules } from "../src/analysis/alert-rules.js";
 import type { LogEntry } from "../src/types.js";
 
 const entry = (minute: number, level: LogEntry["level"], message: string): LogEntry => ({ line: minute, raw: message, message,
@@ -35,4 +35,36 @@ test("streaming alert evaluation matches batch rule results", async () => {
     expect(streamed.map(row => [row.name, row.triggered, row.samples])).toEqual(batch.map(row => [row.name, row.triggered, row.samples]));
     expect(streamed[1]?.value).toBeGreaterThanOrEqual(100);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("live rule evaluator updates rolling values and expires stale events", () => {
+  const evaluator = new LiveAlertRuleEvaluator(validateAlertRules([
+    { name: "errors", metric: "errors", threshold: 2, window: "1m" },
+    { name: "latency", metric: "p95Ms", threshold: 100, window: "1m" },
+  ]));
+  const event = (time: number, level: LogEntry["level"], message: string): LogEntry => ({ line: 0, raw: message,
+    message, level, timestamp: new Date(time), unparsed: false });
+  expect(evaluator.push(event(0, "ERROR", "120ms failed"))[0]?.value).toBe(1);
+  expect(evaluator.push(event(1_000, "INFO", "20ms ok"))[1]?.triggered).toBe(true);
+  const current = evaluator.push(event(70_000, "INFO", "10ms ok"));
+  expect(current[0]?.value).toBe(0);
+  expect(current[0]?.samples).toBe(1);
+  expect(current[1]?.triggered).toBe(false);
+  expect(current[1]?.value).toBe(10);
+});
+
+test("notification gate silences rules and deduplicates repeated triggers", () => {
+  const rules = validateAlertRules([
+    { name: "errors", metric: "errors", threshold: 1, window: "1m" },
+    { name: "latency", metric: "p95Ms", threshold: 10, window: "1m", cooldown: "2s" },
+  ]);
+  const gate = new AlertNotificationGate(rules, 1_000, ["latency"]);
+  const results = [
+    { name: "errors", metric: "errors" as const, value: 1, threshold: 1, triggered: true, samples: 1 },
+    { name: "latency", metric: "p95Ms" as const, value: 50, threshold: 10, triggered: true, samples: 1 },
+  ];
+  expect(gate.filter(results, 100).map(row => row.name)).toEqual(["errors"]);
+  expect(gate.filter(results, 500)).toEqual([]);
+  expect(gate.filter(results, 1_100).map(row => row.name)).toEqual(["errors"]);
+  expect(unsilencedAlerts(results, ["*"])).toEqual([]);
 });

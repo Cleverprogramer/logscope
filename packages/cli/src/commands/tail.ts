@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import chalk from "chalk";
+import { readFile } from "node:fs/promises";
 import { parseLog, isContinuation } from "../parser/index.js";
 import { parsePlainLine, unknownEntry } from "../parser/plain.js";
 import { parseJsonLine } from "../parser/json.js";
@@ -9,6 +10,9 @@ import { assertTimeZone, formatEntry, formatEntryJson } from "../format.js";
 import { painter } from "../color.js";
 import { ringBell, sendNotification } from "../notify.js";
 import { setAsciiMode, symbol } from "../symbols.js";
+import { AlertNotificationGate, LiveAlertRuleEvaluator, validateAlertRules, type AlertResult } from "../analysis/alert-rules.js";
+import { sendAlertWebhook } from "../analysis/webhook.js";
+import { parseDurationMs } from "../filter.js";
 
 export interface TailOptions {
   /** Start by showing the last N existing lines (tail -n behavior). */
@@ -17,6 +21,12 @@ export interface TailOptions {
   pollMs?: string;
   /** Alert when ≥ N ERROR entries arrive within any rolling 60s window. */
   alertRate?: string;
+  /** JSON alert-rule file to evaluate against the live rolling window. */
+  rules?: string;
+  /** POST each triggered rule set as JSON to an HTTP(S) webhook. */
+  webhook?: string;
+  silence?: string[];
+  dedupeWindow?: string;
   /** IANA timezone for displayed timestamps. */
   tz?: string;
   /** Output format: "text" (default) or "jsonl". */
@@ -48,6 +58,7 @@ export function parseArrivedLine(raw: string, line: number): LogEntry {
  */
 export async function tailCommand(file: string, options: TailOptions): Promise<void> {
   if (options.compact && options.verbose) throw new Error("Options --compact and --verbose cannot be used together.");
+  if ((options.webhook || options.silence?.length) && !options.rules) throw new Error("--webhook and --silence require --rules");
   setAsciiMode(options.ascii);
   // Fail fast with the friendly reader error if the file doesn't exist yet.
   const { result: initial, offset, lineCount } = await readInitial(file);
@@ -59,8 +70,21 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
   const tz = options.tz ? assertTimeZone(options.tz) : undefined;
   const jsonl = options.out === "jsonl";
   let lastEntry: LogEntry | null = initial.entries.length > 0 ? initial.entries[initial.entries.length - 1]! : null;
+  let ruleEvaluator: LiveAlertRuleEvaluator | null = null;
+  let notificationGate: AlertNotificationGate | null = null;
+  if (options.rules) {
+    const rules = validateAlertRules(JSON.parse(await readFile(options.rules, "utf8")));
+    const unknown = (options.silence ?? []).filter(name => name !== "*" && !rules.some(rule => rule.name === name));
+    if (unknown.length) throw new Error(`unknown alert rule in --silence: ${unknown.join(", ")}`);
+    ruleEvaluator = new LiveAlertRuleEvaluator(rules);
+    const cooldownMs = parseDurationMs(options.dedupeWindow ?? "1m");
+    if (cooldownMs === null) throw new Error("invalid --dedupe-window duration");
+    notificationGate = new AlertNotificationGate(rules, cooldownMs, options.silence);
+    for (const entry of initial.entries) ruleEvaluator.push(entry);
+  }
 
   console.log(chalk.dim(`── tailing ${file} (ctrl+c to stop) ──`));
+  if (ruleEvaluator) printTriggeredRules(ruleEvaluator.results(), file, options.notify, options.webhook, notificationGate);
 
   for (const entry of backLines ? initial.entries.slice(-backLines) : []) {
     console.log(jsonl ? formatEntryJson(entry) : formatEntry(entry, tz, { icons: options.icons, timeFormat: options.timeFormat, mode: options.compact ? "compact" : options.verbose ? "verbose" : undefined }));
@@ -102,6 +126,7 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
       console.log(jsonl ? formatEntryJson(entry) : formatEntry(entry, tz, { icons: options.icons, timeFormat: options.timeFormat, mode: options.compact ? "compact" : options.verbose ? "verbose" : undefined }));
       seenCount += 1;
       if (!entry.unparsed) lastEntry = entry;
+      if (ruleEvaluator) printTriggeredRules(ruleEvaluator.push(entry), file, options.notify, options.webhook, notificationGate);
       if (entry.level === "ERROR") {
         errorCount += 1;
         recentErrorTimes.push(Date.now());
@@ -135,6 +160,19 @@ export async function tailCommand(file: string, options: TailOptions): Promise<v
   }
 }
 
+function printTriggeredRules(results: AlertResult[], file: string, notify = false, webhook?: string,
+  gate: AlertNotificationGate | null = null): void {
+  const triggered = gate ? gate.filter(results) : results.filter(result => result.triggered);
+  for (const result of triggered) {
+    const detail = `${result.metric}=${result.value} threshold=${result.threshold} samples=${result.samples}`;
+    ringBell();
+    console.log(chalk.bgRed.white.bold(` ⚠ ALERT: ${result.name} · ${detail} `));
+    if (notify) sendNotification(`logscope: ${result.name}`, `${detail} while tailing ${file}`);
+  }
+  if (webhook && triggered.length) void sendAlertWebhook(webhook, triggered)
+    .catch(error => console.error(`alert webhook failed: ${error instanceof Error ? error.message : error}`));
+}
+
 async function readInitial(path: string) {
   try {
     const bytes = Buffer.from(await Bun.file(path).arrayBuffer());
@@ -157,6 +195,8 @@ function clampInt(value: string | undefined, fallback: number, min: number, max:
   return Math.min(max, Math.max(min, parsed));
 }
 
+function collect(value: string, previous: string[]): string[] { previous.push(value); return previous; }
+
 /** Register the tail subcommand on the CLI program. */
 export function registerTailCommand(program: Command): void {
   program
@@ -169,6 +209,10 @@ export function registerTailCommand(program: Command): void {
       "--alert-rate <count>",
       "alert when this many ERRORs arrive within a rolling 60s window",
     )
+    .option("--rules <path>", "evaluate a JSON alert-rules file while following")
+    .option("--webhook <url>", "POST triggered --rules results to an HTTP(S) endpoint")
+    .option("--silence <rule>", "suppress notifications for a rule name; repeat or use * for all", collect, [])
+    .option("--dedupe-window <duration>", "minimum time between notifications per rule", "1m")
     .option("--tz <zone>", "display timestamps in an IANA timezone, e.g. America/New_York")
     .option("--out <format>", 'output format: "text" (default) or "jsonl"')
     .option("--notify", "send OS notifications when alerts fire")
